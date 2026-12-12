@@ -25,26 +25,34 @@
   `;
   const style = document.createElement('style'); style.id='local-top10-style'; style.textContent=css; document.head.append(style);
   let cache=null, pending=null, retryAt=0, generation=0, currentKey='', timer;
+  let lastSession = null, lastUser = null, sessionGeneration = 0;
   function getContext() {
     const api=window.ApiClient;
     diagnostics.client = { present: !!api, getCurrentUserId:typeof api?.getCurrentUserId, getUrl:typeof api?.getUrl, ajax:typeof api?.ajax, accessToken:typeof api?.accessToken };
-    if (!api || typeof api.getCurrentUserId !== 'function' || typeof api.getUrl !== 'function') return null;
-    const user=api.getCurrentUserId(); if (!user) return null;
-    const root=new URL('../',document.baseURI);
-    const server=new URL(api.getUrl(''),root);
-    const trimEnd = path => path.endsWith('/') ? path.slice(0,-1) : path;
-    if(server.origin!==root.origin || trimEnd(server.pathname)!==trimEnd(root.pathname)) return null;
-    const key=server.href+'|'+user;
-    return {api,user,key};
+    if (!api || typeof api.getUrl !== 'function') { diagnostics.context='missing-api'; return null; }
+    const expected=new URL('../Top10/Items',location.href);
+    const endpoint=new URL(api.getUrl('Top10/Items'),location.href);
+    if(endpoint.origin!==expected.origin || endpoint.pathname!==expected.pathname) {
+      diagnostics.context='api-address-mismatch';
+      diagnostics.addressMatch={origin:endpoint.origin===expected.origin,path:endpoint.pathname===expected.pathname};
+      return null;
+    }
+    const user=typeof api.getCurrentUserId==='function'?api.getCurrentUserId():null;
+    const session=typeof api.accessToken==='function'?api.accessToken():null;
+    diagnostics.context={hasUser:!!user,hasSession:!!session,addressMatches:true};
+    if(!session && !user) return null;
+    if(session!==lastSession || user!==lastUser) {
+      lastSession=session;lastUser=user;sessionGeneration++;
+    }
+    const key=endpoint.origin+endpoint.pathname+'|'+sessionGeneration;
+    return {api,user,key,endpoint:expected};
   }
   async function getRanking(ctx) {
     const api=ctx.api;
     if (typeof api.accessToken === 'function') {
       const session=api.accessToken();
       if(session) {
-        const url=new URL(api.getUrl('Top10/Items'),document.baseURI);
-        const expected=new URL('../Top10/Items',document.baseURI);
-        if(url.origin!==expected.origin || url.pathname!==expected.pathname) throw new Error('Unexpected API address');
+        const url=ctx.endpoint;
         const response=await fetch(url,{headers:{Authorization:'MediaBrowser Client="Top10", Device="Browser", DeviceId="Top10-Web", Version="1.2.0", Token='+JSON.stringify(session)},cache:'no-store',redirect:'error'});
         if(!response.ok) throw new Error('HTTP '+response.status);
         return response.json();
@@ -57,7 +65,7 @@
     if(!['#/home','#/home.html'].includes(location.hash.split('?')[0])) return null;
     const q=new URLSearchParams(location.hash.split('?')[1]||'');
     if(q.has('tab') && !['0','home'].includes(q.get('tab')))return null;
-    const nodes=document.querySelectorAll('#indexPage .homeSectionsContainer, #homeTab .homeSectionsContainer, #homeTab .sections, .homeSectionsContainer, #homeTab, #indexPage.homePage, .page.homePage, main.MuiBox-root, #reactRoot main');
+    const nodes=[...document.querySelectorAll('#homeTab .homeSectionsContainer, #indexPage .homeSectionsContainer, #homeTab .sections'), ...document.querySelectorAll('#homeTab, #indexPage.homePage')];
     for (const n of nodes) {
       if (n.closest('.hide, [hidden], [aria-hidden="true"]') || !n.getClientRects().length) continue;
       return n;
@@ -103,7 +111,7 @@
   }
   async function tick(){
     let ctx,target;
-    try {ctx=getContext();target=container();} catch {return;}
+    try {ctx=getContext();target=container();} catch (error) { diagnostics.stage='context-error';diagnostics.error=String(error?.name||'Error');return; }
     const nextKey=ctx?.key||'';
     if(nextKey!==currentKey){currentKey=nextKey;generation++;cache=null;pending=null;retryAt=0;document.getElementById(SECTION)?.remove();}
     if(!target){document.getElementById(SECTION)?.remove();}
