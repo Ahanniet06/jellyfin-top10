@@ -3,6 +3,7 @@
   const KEY = '__localTop10v1';
   if (window[KEY]) return;
   window[KEY] = true;
+  const diagnostics = window.__localTop10Status = { stage: 'script-loaded', version: '1.2.0.0' };
   const SECTION = 'local-top10-section', TTL = 60 * 1000;
   const css = `
     #${SECTION} { margin: 1.4em 0 2em; color: inherit; }
@@ -32,10 +33,10 @@
     return {api,user,key};
   }
   function container() {
-    const nodes=document.querySelectorAll('#indexPage #homeTab .sections, .homePage .tabContent[data-index="0"] .sections, #homeTab .homeSectionsContainer');
+    const nodes=document.querySelectorAll('#indexPage .homeSectionsContainer, #homeTab .homeSectionsContainer, #indexPage #homeTab .sections, .homePage .tabContent[data-index="0"] .sections');
     for (const n of nodes) {
       if (n.closest('.hide, [hidden], [aria-hidden="true"]') || !n.getClientRects().length) continue;
-      if (n.children.length && !n.querySelector('.centerMessage')) return n;
+      return n;
     }
     return null;
   }
@@ -81,17 +82,21 @@
     try {ctx=getContext();target=container();} catch {return;}
     const nextKey=ctx?.key||'';
     if(nextKey!==currentKey){currentKey=nextKey;generation++;cache=null;pending=null;retryAt=0;document.getElementById(SECTION)?.remove();}
-    if(!ctx||!target)return;
-    if(cache){render(target,ctx,cache.items);if(Date.now()-cache.time<TTL)return;}
+    if(!ctx||!target){ diagnostics.stage = !ctx ? 'waiting-for-api-client' : 'waiting-for-home-container'; return; }
+    diagnostics.stage='home-found';
+    if(cache){render(target,ctx,cache.items);diagnostics.stage='rendered';if(Date.now()-cache.time<TTL)return;}
     if(pending||Date.now()<retryAt)return;
-    const g=generation;const marker={};pending=marker;
+    const g=generation;const marker={};pending=marker;diagnostics.stage='requesting-ranking';
+    if(!document.getElementById(SECTION)) {
+      const loading=makeRow([],ctx); loading.dataset.signature='loading'; loading.querySelector('p').textContent='Chargement du classement…'; target.prepend(loading);
+    }
     try{
       const result=await ctx.api.ajax({type:'GET',url:ctx.api.getUrl('Top10/Items'),dataType:'json'});
       if(g!==generation||getContext()?.key!==ctx.key)return;
       if(!Array.isArray(result?.Items))throw new Error('Invalid Top10 response');
       const seen=new Set();const items=result.Items.filter(x=>x.Type==='Movie'&&/^[a-f0-9-]{32,36}$/i.test(x.Id||'')&&!seen.has(x.Id)&&seen.add(x.Id)).slice(0,10);
-      cache={items,time:Date.now()};retryAt=0; const active=container();if(active)render(active,ctx,items);
-    }catch(error){if(g===generation){retryAt=Date.now()+30000;cache=null;document.getElementById(SECTION)?.remove();console.warn('[Local Top10] Ranking unavailable',error);}}
+      cache={items,time:Date.now()};retryAt=0; const active=container();if(active){render(active,ctx,items);diagnostics.stage='rendered';diagnostics.count=items.length;delete diagnostics.error;}
+    }catch(error){if(g===generation){retryAt=Date.now()+30000;cache=null;diagnostics.stage='api-error';diagnostics.error=String(error?.status || error?.message || error);const active=container();if(active){render(active,ctx,[]);const row=document.getElementById(SECTION);if(row){row.dataset.signature='error';row.querySelector('p').textContent='Classement momentanément indisponible.';}}console.warn('[Local Top10] Ranking unavailable',error);}}
     finally{if(pending===marker)pending=null;}
   }
   function schedule(){clearTimeout(timer);timer=setTimeout(tick,120);}

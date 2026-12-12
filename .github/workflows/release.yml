@@ -13,7 +13,7 @@ jobs:
   release:
     runs-on: ubuntu-latest
     env:
-      VERSION: 1.1.0.0
+      VERSION: 1.2.0.0
       ABI: 12.4.0.0
       JELLYFIN_VERSION: '12.4'
     steps:
@@ -30,10 +30,14 @@ jobs:
           node --check src/home.js
       - name: Compile plugin
         run: dotnet build src/Jellyfin.Plugin.Top10.csproj -c Release -o build
+      - name: Install Chromium for browser test
+        run: |
+          npm install --no-save --no-package-lock playwright
+          npx playwright install --with-deps chromium
       - name: Test plugin inside a real Jellyfin server
         run: |
-          mkdir -p smoke-config/plugins/Top10_1.1.0.0
-          cp build/Jellyfin.Plugin.Top10.dll smoke-config/plugins/Top10_1.1.0.0/
+          mkdir -p smoke-config/plugins/Top10_1.2.0.0
+          cp build/Jellyfin.Plugin.Top10.dll smoke-config/plugins/Top10_1.2.0.0/
           docker run -d --name jellyfin-top10-smoke -p 127.0.0.1:18096:8096 -v "$PWD/smoke-config:/config" "jellyfin/jellyfin:$JELLYFIN_VERSION"
           trap 'docker logs jellyfin-top10-smoke; docker rm -f jellyfin-top10-smoke' EXIT
           base=http://127.0.0.1:18096
@@ -49,6 +53,7 @@ jobs:
           cmp src/home.js /tmp/top10-script.js
           status=$(curl -s -o /dev/null -w '%{http_code}' "$base/Top10/Items")
           test "$status" = 401 || test "$status" = 403
+          node tests/browser-smoke.cjs "$base"
       - name: Package verified plugin
         run: |
           mkdir -p dist
@@ -69,7 +74,7 @@ jobs:
           import os, hashlib, json, datetime, pathlib
           v=os.environ['VERSION']; asset=f'Jellyfin.Plugin.Top10_{v}.zip'
           package=pathlib.Path('dist',asset)
-          manifest=[{'guid':'f605f532-27bf-47b6-899b-5ca54c160a02','name':'Top 10','description':'Weekly most watched movies on Jellyfin Web.','overview':'Netflix-style weekly Top 10 on the home screen.','owner':os.environ['GITHUB_REPOSITORY_OWNER'],'category':'General','versions':[{'version':v,'targetAbi':os.environ['ABI'],'sourceUrl':f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases/download/v{v}/{asset}",'checksum':hashlib.md5(package.read_bytes()).hexdigest(),'timestamp':datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),'changelog':'Rebuilt and smoke-tested for Jellyfin 12.4.'}]}]
+          manifest=[{'guid':'f605f532-27bf-47b6-899b-5ca54c160a02','name':'Top 10','description':'Weekly most watched movies on Jellyfin Web.','overview':'Netflix-style weekly Top 10 on the home screen.','owner':os.environ['GITHUB_REPOSITORY_OWNER'],'category':'General','versions':[{'version':v,'targetAbi':os.environ['ABI'],'sourceUrl':f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases/download/v{v}/{asset}",'checksum':hashlib.md5(package.read_bytes()).hexdigest(),'timestamp':datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),'changelog':'Fix home container detection; verify section in Chromium.'}]}]
           pathlib.Path('manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
           PY
           git config user.name 'github-actions[bot]'
