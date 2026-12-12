@@ -32,7 +32,8 @@
     const user=api.getCurrentUserId(); if (!user) return null;
     const root=new URL('../',document.baseURI);
     const server=new URL(api.getUrl(''),root);
-    if(server.origin!==root.origin || server.pathname.replace(/\\/$/,'')!==root.pathname.replace(/\\/$/,'')) return null;
+    const trimEnd = path => path.endsWith('/') ? path.slice(0,-1) : path;
+    if(server.origin!==root.origin || trimEnd(server.pathname)!==trimEnd(root.pathname)) return null;
     const key=server.href+'|'+user;
     return {api,user,key};
   }
@@ -53,7 +54,7 @@
     throw new Error('No supported authenticated API method');
   }
   function container() {
-    if(!/^#\\/home(?:\\.html)?(?:[?#]|$)/.test(location.hash)) return null;
+    if(!['#/home','#/home.html'].includes(location.hash.split('?')[0])) return null;
     const q=new URLSearchParams(location.hash.split('?')[1]||'');
     if(q.has('tab') && !['0','home'].includes(q.get('tab')))return null;
     const nodes=document.querySelectorAll('#indexPage .homeSectionsContainer, #homeTab .homeSectionsContainer, #homeTab .sections, .homeSectionsContainer, #homeTab, #indexPage.homePage, .page.homePage, main.MuiBox-root, #reactRoot main');
