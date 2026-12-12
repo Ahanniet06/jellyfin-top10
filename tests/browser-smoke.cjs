@@ -68,6 +68,19 @@ async function req(path, method='GET', body, token) {
     await page.locator('#local-top10-section').waitFor({state:'visible',timeout:45000});
     await page.waitForFunction(()=>document.querySelector('#local-top10-section h2')?.textContent==='Test TMDB',{},{timeout:30000});
     console.log('PASS: admin settings saved, refresh requested, configured title visible');
+    let rankingRequests=0;
+    const countRankingRequest=r=>{if(new URL(r.url()).pathname.endsWith('/Top10/Items'))rankingRequests++;};
+    page.on('request',countRankingRequest);
+    await page.evaluate(()=>location.hash='/configurationpage?name=Top10Settings');
+    await page.locator('#top10Count').waitFor({state:'visible',timeout:15000});
+    await page.locator('#local-top10-section').waitFor({state:'detached',timeout:10000});
+    await page.evaluate(()=>location.hash='/home');
+    await page.locator('#homeTab').waitFor({state:'visible',timeout:15000});
+    const start=Date.now();
+    await page.waitForFunction(()=>document.querySelector('#local-top10-section h2')?.textContent==='Test TMDB',{},{timeout:2000});
+    assert.equal(rankingRequests,0,'Returning home with a fresh session cache must not request ranking again');
+    page.off('request',countRankingRequest);
+    console.log('PASS: home navigation reused ranking cache without API call; visible within',Date.now()-start,'ms of native home');
   } catch(e) {
     console.log('Browser diagnostics', await page.evaluate(()=>({url:location.href,status:window.__localTop10Status,containers:document.querySelectorAll('.homeSectionsContainer').length,main:Array.from(document.querySelectorAll('main,#homeTab,#indexPage,.homePage')).map(n=>({tag:n.tagName,id:n.id,classes:n.className})),body:document.body.innerText.slice(0,1000)})).catch(()=>null));
     throw e;
