@@ -85,7 +85,7 @@
       button.addEventListener('click',()=>track.scrollBy({left:direction*track.clientWidth*.8,behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'})); controls.append(button);
     }
     head.append(controls);row.append(head,track);
-    if (!items.length) { controls.hidden=true; const empty=el('p','',empty); empty.style.padding='0 3.3%'; row.append(empty); }
+    if (!items.length) { controls.hidden=true; const message=el('p','',empty); message.style.padding='0 3.3%'; row.append(message); }
     items.forEach((item,index)=>{
       const n=index+1; const wrapper=el('div','lt10-card');wrapper.setAttribute('role','listitem');wrapper.dataset.rank=String(n);wrapper.dataset.wide=String(n>=10);
       const card=el('a','lt10-poster'); const name=String(item.Name||'Film');card.setAttribute('aria-label',`${n}. ${name}`);card.title=name;
@@ -120,10 +120,10 @@
     if(cache){render(target,ctx,cache.items,cache.title,cache.empty);diagnostics.stage='rendered';if(Date.now()-cache.time<TTL)return;}
     if(pending||Date.now()<retryAt)return;
     const g=generation;const marker={};pending=marker;diagnostics.stage='requesting-ranking';
-    if(!document.getElementById(SECTION)) {
-      const loading=makeRow([],ctx); loading.dataset.signature='loading'; loading.querySelector('p').textContent='Chargement du classement…'; target.prepend(loading);
-    }
     try{
+      if(!document.getElementById(SECTION)) {
+        const loading=makeRow([],ctx,'Top 10','Chargement du classement…'); loading.dataset.signature='loading'; target.prepend(loading);
+      }
       const result=await getRanking(ctx);
       if(g!==generation||getContext()?.key!==ctx.key)return;
       if(!Array.isArray(result?.Items))throw new Error('Invalid Top10 response');
