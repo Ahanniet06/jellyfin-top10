@@ -14,3 +14,26 @@ var seek = new WatchClock(0,now,false);
 Check(!seek.Advance(TimeSpan.FromHours(2).Ticks,now.AddSeconds(5),false),"seeking is not watch time");
 var paused = new WatchClock(0,now,true);
 for(var i=1;i<=12;i++) Check(!paused.Advance(TimeSpan.FromMinutes(i).Ticks,now.AddMinutes(i),true),"paused playback not counted");
+
+using var gzStream = new MemoryStream();
+using (var gzip = new System.IO.Compression.GZipStream(gzStream,System.IO.Compression.CompressionMode.Compress,true))
+using (var writer = new StreamWriter(gzip)) {
+    writer.WriteLine("""{"id":157336,"popularity":98.4,"adult":false,"video":false}""");
+    writer.WriteLine("""{"id":550,"popularity":40,"adult":false,"video":false}""");
+    writer.WriteLine("""{"id":999,"popularity":100}""");
+    writer.WriteLine("""{"id":123,"popularity":101,"adult":true}""");
+}
+gzStream.Position=0;
+var filtered = await PopularityCore.ReadAsync(gzStream,new HashSet<int>{157336,550,123},CancellationToken.None);
+Check(filtered.Count==2 && filtered[157336]==98.4 && !filtered.ContainsKey(999) && !filtered.ContainsKey(123),"TMDB ID filtering and adult exclusion");
+var dir=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N"));
+try{
+    var snapshotPath=Path.Combine(dir,"top10-popularity.json");
+    await PopularityCore.SaveAsync(snapshotPath,new PopularitySnapshot(now,"2026-12-11",2,2,filtered),CancellationToken.None);
+    await PopularityCore.SaveAsync(snapshotPath,new PopularitySnapshot(now,"2026-12-12",1,1,new Dictionary<int,double>{{550,5}}),CancellationToken.None);
+    var saved=System.Text.Json.JsonSerializer.Deserialize<PopularitySnapshot>(File.ReadAllText(snapshotPath))!;
+    Check(saved.Scores.Count==1 && saved.Scores.ContainsKey(550) && Directory.GetFiles(dir).Length==1,"old snapshot replaced with no temporary file");
+    using var cancelled=new CancellationTokenSource();cancelled.Cancel();
+    try { await PopularityCore.SaveAsync(snapshotPath,new PopularitySnapshot(now,"2026-12-13",0,0,new()),cancelled.Token); throw new Exception("Cancellation not honored"); } catch(OperationCanceledException){}
+    Check(File.ReadAllText(snapshotPath).Contains("2026-12-12") && Directory.GetFiles(dir).Length==1,"cancelled update preserves previous snapshot");
+}finally{Directory.Delete(dir,true);}

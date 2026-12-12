@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html><head><title>Top 10</title></head><body>
+<div id="top10SettingsPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-checkbox,emby-select">
+<div data-role="content"><div class="content-primary">
+<h2>Top 10 — configuration</h2>
+<p>Classement des films de la médiathèque selon les exports publics TMDB, sans clé API. La popularité TMDB n'est pas un nombre de visionnages.</p>
+<form id="top10SettingsForm">
+<div class="selectContainer"><label for="top10Source">Source du classement</label><select is="emby-select" id="top10Source"><option value="TMDB">Popularité mondiale TMDB</option><option value="Local">Visionnages locaux (7 jours)</option></select></div>
+<div class="inputContainer"><label for="top10Count">Nombre de films (5 à 50)</label><input is="emby-input" id="top10Count" type="number" min="5" max="50" required></div>
+<div class="inputContainer"><label for="top10Title">Titre personnalisé (facultatif)</label><input is="emby-input" id="top10Title" maxlength="120"></div>
+<label class="checkboxContainer"><input is="emby-checkbox" type="checkbox" id="top10Auto"><span>Actualiser automatiquement chaque jour</span></label>
+<div class="inputContainer"><label for="top10Hour">Heure d'actualisation UTC (8 à 23)</label><input is="emby-input" id="top10Hour" type="number" min="8" max="23" required><div class="fieldDescription">9 h UTC = 10 h en France en hiver, 11 h en été.</div></div>
+<button is="emby-button" type="submit" class="raised button-submit block">Enregistrer</button>
+</form>
+<h2>Actualisation TMDB</h2>
+<p>Le classement précédent est conservé si une actualisation échoue. Aucun export complet n'est conservé.</p>
+<button is="emby-button" type="button" class="raised block" id="top10Refresh">Actualiser maintenant</button>
+<p id="top10SettingsStatus" role="status" aria-live="polite">Chargement…</p>
+<p id="top10SettingsMessage" role="status" aria-live="polite"></p>
+<p>Données de popularité : <a href="https://www.themoviedb.org/" target="_blank" rel="noopener noreferrer">The Movie Database (TMDB)</a>.</p>
+</div></div>
+<script>
+(function(){
+const page=document.getElementById('top10SettingsPage'), id='f605f532-27bf-47b6-899b-5ca54c160a02';
+const f=n=>page.querySelector('#'+n);
+const status=f('top10SettingsStatus'), msg=f('top10SettingsMessage'), refresh=f('top10Refresh');
+const form=f('top10SettingsForm');
+function request(path,method='GET'){return ApiClient.ajax({type:method,url:ApiClient.getUrl(path),dataType:'json'});}
+async function updateStatus(){
+ try{
+  const s=await request('Top10/Status');
+  status.textContent=(s.Running||s.Queued?'Actualisation en cours… ':'')+'Dernière réussite : '+(s.LastUpdated?new Date(s.LastUpdated).toLocaleString():'aucune')+' — Export : '+(s.ExportDate||'—')+' — Films reconnus : '+(s.MatchedIds||0)+' / '+(s.LibraryIds||0)+(s.LastError?' — '+s.LastError:'');
+  refresh.disabled=!!(s.Running||s.Queued);
+ }catch{status.textContent='État indisponible.';}
+}
+async function load(){
+ try{const c=await ApiClient.getPluginConfiguration(id);f('top10Source').value=c.Source||'TMDB';f('top10Count').value=c.MovieCount||10;f('top10Title').value=c.Title||'';f('top10Auto').checked=c.AutoRefresh!==false;f('top10Hour').value=c.RefreshHourUtc||9;await updateStatus();}
+ catch{msg.textContent='Impossible de charger les paramètres.';}
+}
+let timer;
+page.addEventListener('pageshow',()=>{load();clearInterval(timer);timer=setInterval(updateStatus,3000);});
+page.addEventListener('pagehide',()=>clearInterval(timer));
+form.addEventListener('submit',async e=>{e.preventDefault();if(!form.reportValidity())return;try{
+ const c=await ApiClient.getPluginConfiguration(id);
+ Object.assign(c,{Source:f('top10Source').value,MovieCount:Number(f('top10Count').value),Title:f('top10Title').value.trim(),AutoRefresh:f('top10Auto').checked,RefreshHourUtc:Number(f('top10Hour').value)});
+ await ApiClient.updatePluginConfiguration(id,c);msg.textContent='Paramètres enregistrés.';await updateStatus();
+ }catch{msg.textContent='Échec de l’enregistrement.';}
+});
+refresh.addEventListener('click',async()=>{refresh.disabled=true;try{await request('Top10/Refresh','POST');msg.textContent='Actualisation demandée.';await updateStatus();}catch{msg.textContent='Impossible de lancer l’actualisation.';refresh.disabled=false;}});
+load();
+})();
+</script></div></body></html>

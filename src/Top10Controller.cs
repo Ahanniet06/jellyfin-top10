@@ -1,4 +1,5 @@
 using Jellyfin.Data.Enums;
+using MediaBrowser.Common.Api;
 using MediaBrowser.Controller.Dto;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
@@ -7,7 +8,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace Jellyfin.Plugin.Top10;
 [ApiController]
 [Route("Top10")]
-public sealed class Top10Controller(RankingStore store, IUserManager users, ILibraryManager library, IDtoService dto) : ControllerBase
+public sealed class Top10Controller(RankingStore store, PopularityService popularity, IUserManager users, ILibraryManager library, IDtoService dto) : ControllerBase
 {
     [Authorize]
     [HttpGet("Items")]
@@ -17,18 +18,31 @@ public sealed class Top10Controller(RankingStore store, IUserManager users, ILib
         if (!Guid.TryParse(User.FindFirst("Jellyfin-UserId")?.Value, out var id) || id == Guid.Empty) return Forbid();
         var user = users.GetUserById(id);
         if (user is null) return Forbid();
-        var ordered = store.GetRanked();
-        if (ordered.Length == 0) return Ok(new { Items = Array.Empty<object>() });
+        var cfg = PluginConfiguration.Current;
         var options = new DtoOptions();
-        // Use the same user-root query as the normal Items endpoint. Never accept a caller-supplied user id.
         var allowed = library.GetUserRootFolder().GetItems(new InternalItemsQuery(user)
         {
-            Recursive = true, ItemIds = ordered, IncludeItemTypes = new[] { BaseItemKind.Movie },
+            Recursive = true, IncludeItemTypes = new[]{ BaseItemKind.Movie },
             CollapseBoxSetItems = false, GroupByPresentationUniqueKey = false, DtoOptions = options
-        }).Items.Where(i => i.IsVisible(user)).ToDictionary(i => i.Id);
-        var selected = ordered.Where(allowed.ContainsKey).Take(10).Select(i => allowed[i]).ToArray();
-        return Ok(new { Items = dto.GetBaseItemDtos(selected, options, user) });
+        }).Items.Where(i=>i.IsVisible(user)).DistinctBy(i=>i.Id).ToDictionary(i=>i.Id);
+        var snap=popularity.Snapshot;
+        BaseItem[] selected;
+        if(cfg.Source=="Local") selected=store.GetRanked().Where(allowed.ContainsKey).Take(cfg.Limit).Select(i=>allowed[i]).ToArray();
+        else selected=snap==null?Array.Empty<BaseItem>():allowed.Values
+            .Select(i=>(Item:i,Tmdb:PopularityService.TmdbId(i)))
+            .Where(x=>x.Tmdb>0&&snap.Scores.ContainsKey(x.Tmdb))
+            .OrderByDescending(x=>snap.Scores[x.Tmdb]).ThenBy(x=>x.Tmdb).ThenBy(x=>x.Item.Id)
+            .DistinctBy(x=>x.Tmdb).Take(cfg.Limit).Select(x=>x.Item).ToArray();
+        return Ok(new {Items=dto.GetBaseItemDtos(selected,options,user),Title=cfg.Heading,
+            EmptyMessage=cfg.Source=="Local"?"Le classement se remplira après les premiers visionnages.":snap==null?"Le classement TMDB sera disponible après la première actualisation.":"Aucun film disponible avec un identifiant TMDB correspondant."});
     }
+    [Authorize(Policy = Policies.RequiresElevation)]
+    [HttpGet("Status")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public IActionResult Status() => Ok(popularity.Status());
+    [Authorize(Policy = Policies.RequiresElevation)]
+    [HttpPost("Refresh")]
+    public IActionResult Refresh() { popularity.QueueRefresh(); return Accepted(popularity.Status()); }
     [AllowAnonymous]
     [HttpGet("HomeScript")]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]

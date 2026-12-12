@@ -20,6 +20,12 @@ async function req(path, method='GET', body, token) {
   await req('/Library/VirtualFolders?name=Top10%20Movies&collectionType=movies&refreshLibrary=false','POST',{LibraryOptions:{PathInfos:[{Path:'/media'}]}},login.AccessToken);
   const ranking=await req('/Top10/Items','GET',undefined,login.AccessToken);
   assert(Array.isArray(ranking.Items),'Authenticated ranking endpoint returns Items');
+  const configPath='/Plugins/f605f532-27bf-47b6-899b-5ca54c160a02/Configuration';
+  const cfg=await req(configPath,'GET',undefined,login.AccessToken);
+  assert.equal(cfg.MovieCount,10);
+  assert.equal(cfg.Source,'TMDB');
+  await req(configPath,'POST',{...cfg,AutoRefresh:false},login.AccessToken);
+  await req('/Top10/Status','GET',undefined,login.AccessToken);
   const browser=await chromium.launch({headless:true});
   const page=await browser.newPage();
   page.on('pageerror',err=>console.log('Page error:',err.message));
@@ -41,6 +47,21 @@ async function req(path, method='GET', body, token) {
     await page.locator('#local-top10-section').waitFor({state:'visible',timeout:45000});
     await page.waitForFunction(()=>window.__localTop10Status?.stage==='rendered',{},{timeout:30000});
     console.log('PASS: section visible after reload');
+    await page.goto(base+'/web/index.html#/configurationpage?name=Top10Settings');
+    await page.locator('#top10Count').waitFor({state:'visible',timeout:45000});
+    await page.waitForFunction(()=>document.querySelector('#top10Count')?.value==='10',{},{timeout:20000});
+    await page.locator('#top10Count').fill('15');
+    await page.locator('#top10Title').fill('Test TMDB');
+    await page.locator('#top10SettingsForm button[type=submit]').click();
+    await page.waitForFunction(()=>document.querySelector('#top10SettingsMessage')?.textContent==='Paramètres enregistrés.',{},{timeout:20000});
+    const updated=await req(configPath,'GET',undefined,login.AccessToken);
+    assert.equal(updated.MovieCount,15);assert.equal(updated.Title,'Test TMDB');
+    await page.locator('#top10Refresh').click();
+    await page.waitForFunction(()=>document.querySelector('#top10SettingsMessage')?.textContent==='Actualisation demandée.',{},{timeout:20000});
+    await page.goto(base+'/web/index.html#/home');
+    await page.locator('#local-top10-section').waitFor({state:'visible',timeout:45000});
+    await page.waitForFunction(()=>document.querySelector('#local-top10-section h2')?.textContent==='Test TMDB',{},{timeout:30000});
+    console.log('PASS: admin settings saved, refresh requested, configured title visible');
   } catch(e) {
     console.log('Browser diagnostics', await page.evaluate(()=>({url:location.href,status:window.__localTop10Status,containers:document.querySelectorAll('.homeSectionsContainer').length,main:Array.from(document.querySelectorAll('main,#homeTab,#indexPage,.homePage')).map(n=>({tag:n.tagName,id:n.id,classes:n.className})),body:document.body.innerText.slice(0,1000)})).catch(()=>null));
     throw e;
