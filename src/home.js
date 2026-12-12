@@ -70,12 +70,13 @@
   }
   function container() {
     if(!isHomeRoute())return null;
-    const nodes=[...document.querySelectorAll('#homeTab .homeSectionsContainer, #indexPage .homeSectionsContainer, #homeTab .sections'), ...document.querySelectorAll('#homeTab, #indexPage.homePage')];
-    for (const n of nodes) {
-      if (n.closest('.hide, [hidden], [aria-hidden="true"]') || !n.getClientRects().length) continue;
-      return n;
-    }
-    return null;
+    const visible=n=>!!n&&!n.closest('.hide, [hidden], [aria-hidden="true"]')&&n.getClientRects().length>0;
+    // Do not fall back to an ancestor outside homeTab while a native overlay hides home.
+    // Wait for the actual sections host rather than inserting into a temporary parent.
+    const home=document.getElementById('homeTab');
+    if(!visible(home))return null;
+    const host=home.querySelector('.homeSectionsContainer')||home.querySelector('.sections');
+    return visible(host)?host:null;
   }
   function el(tag, cls, text) {
     const x=document.createElement(tag); if(cls) x.className=cls; if(text!=null)x.textContent=text; return x;
