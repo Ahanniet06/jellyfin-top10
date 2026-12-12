@@ -95,6 +95,22 @@ async function req(path, method='GET', body, token) {
     assert.equal(rankingRequests,0,'Returning home with a fresh session cache must not request ranking again');
     page.off('request',countRankingRequest);
     console.log('PASS: home navigation reused ranking cache without API call; visible within',Date.now()-start,'ms of native home');
+    // The scrollbar must be hidden without disabling native horizontal scrolling.
+    const scrollTest=await page.evaluate(()=>{
+      const track=document.createElement('div');track.className='lt10-track';
+      const host=document.getElementById('local-top10-section');
+      host.append(track);
+      try {
+        for(let i=0;i<20;i++){const card=document.createElement('div');card.className='lt10-card';track.append(card);}
+        const style=getComputedStyle(track);
+        const pseudo=getComputedStyle(track,'::-webkit-scrollbar');
+        track.style.scrollSnapType='none';track.scrollLeft=200;
+        return {overflow:style.overflowX,hidden:style.scrollbarWidth==='none',webkitHidden:pseudo.display==='none',scrollLeft:track.scrollLeft,scrollable:track.scrollWidth>track.clientWidth};
+      }finally{track.remove();}
+    });
+    assert(scrollTest.hidden&&scrollTest.webkitHidden,'Top 10 scrollbar must be hidden');
+    assert(scrollTest.overflow==='auto'&&scrollTest.scrollable&&scrollTest.scrollLeft>0,'Hidden scrollbar must not disable scrolling');
+    console.log('PASS: hidden scrollbar and working horizontal scroll',scrollTest);
     // Render synthetic cards using the actual shipped stylesheet, without modifying the ranking API.
     for(const width of [390,768,1440]){
       await page.setViewportSize({width,height:900});

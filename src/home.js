@@ -3,13 +3,14 @@
   const KEY = '__localTop10v1';
   if (window[KEY]) return;
   window[KEY] = true;
-  const diagnostics = window.__localTop10Status = { stage: 'script-loaded', version: '1.3.7.0' };
+  const diagnostics = window.__localTop10Status = { stage: 'script-loaded', version: '1.3.8.0' };
   const SECTION = 'local-top10-section', TTL = 60 * 1000;
   const css = `
     #${SECTION} { margin: 1.4em 0 2em; color: inherit; }
     #${SECTION} .lt10-head { display:flex; align-items:center; justify-content:space-between; padding:0 3.3%; gap:1em; }
     #${SECTION} h2 { margin:0 0 .45em; font-size:1.55em; font-weight:700; }
-    #${SECTION} .lt10-track { display:flex; gap:clamp(12px,1.3vw,24px); overflow-x:auto; overflow-y:hidden; padding:8px 3.3% 12px; scroll-snap-type:x proximity; scrollbar-width:thin; }
+    #${SECTION} .lt10-track { display:flex; gap:clamp(12px,1.3vw,24px); overflow-x:auto; overflow-y:hidden; padding:8px 3.3% 12px; scroll-snap-type:x proximity; scrollbar-width:none; -ms-overflow-style:none; }
+    #${SECTION} .lt10-track::-webkit-scrollbar { display:none; width:0; height:0; }
     #${SECTION} .lt10-card { position:relative; flex:0 0 clamp(175px,20vw,265px); aspect-ratio:1.20; container-type:inline-size; scroll-snap-align:start; display:block; text-decoration:none; color:inherit; border-radius:5px; }
     #${SECTION} .lt10-rank { position:absolute; right:45%; bottom:-.035em; z-index:1; font-family:Arial,Helvetica,sans-serif; font-weight:900; font-size:clamp(145px,22vw,297px); font-size:112cqw; line-height:.83; letter-spacing:-.055em; font-variant-numeric:tabular-nums; white-space:nowrap; color:transparent; -webkit-text-stroke:clamp(2px,1.05cqw,3.2px) rgba(160,160,160,.8); text-shadow:none; transform:scaleX(.82); transform-origin:right bottom; -webkit-mask-image:linear-gradient(to right,#000 0%,#000 45%,#000b 76%,#0005 100%); mask-image:linear-gradient(to right,#000 0%,#000 45%,#000b 76%,#0005 100%); pointer-events:none; }
     #${SECTION} .lt10-card[data-wide="true"] .lt10-rank { font-size:clamp(120px,16vw,217px); font-size:82cqw; right:49%; transform:scaleX(.59); letter-spacing:-.045em; -webkit-mask-image:linear-gradient(to right,#000 0%,#000 65%,#000c 88%,#0007 100%); mask-image:linear-gradient(to right,#000 0%,#000 65%,#000c 88%,#0007 100%); }
@@ -55,7 +56,7 @@
       const session=api.accessToken();
       if(session) {
         const url=ctx.endpoint;
-        const response=await fetch(url,{headers:{Authorization:'MediaBrowser Client="Top10", Device="Browser", DeviceId="Top10-Web", Version="1.3.7", Token='+JSON.stringify(session)},cache:'no-store',redirect:'error'});
+        const response=await fetch(url,{headers:{Authorization:'MediaBrowser Client="Top10", Device="Browser", DeviceId="Top10-Web", Version="1.3.8", Token='+JSON.stringify(session)},cache:'no-store',redirect:'error'});
         if(!response.ok) throw new Error('HTTP '+response.status);
         return response.json();
       }
