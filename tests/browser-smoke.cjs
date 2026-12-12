@@ -17,6 +17,7 @@ async function req(path, method='GET', body, token) {
   await req('/Startup/User','POST',{Name:username,Password:password});
   await req('/Startup/Complete','POST');
   const login=await req('/Users/AuthenticateByName','POST',{Username:username,Pw:password});
+  await req('/Library/VirtualFolders?name=Top10%20Movies&collectionType=movies&refreshLibrary=false','POST',{LibraryOptions:{PathInfos:[{Path:'/media'}]}},login.AccessToken);
   const ranking=await req('/Top10/Items','GET',undefined,login.AccessToken);
   assert(Array.isArray(ranking.Items),'Authenticated ranking endpoint returns Items');
   const browser=await chromium.launch({headless:true});
@@ -41,7 +42,7 @@ async function req(path, method='GET', body, token) {
     await page.waitForFunction(()=>window.__localTop10Status?.stage==='rendered',{},{timeout:30000});
     console.log('PASS: section visible after reload');
   } catch(e) {
-    console.log('Browser diagnostics', await page.evaluate(()=>({url:location.href,status:window.__localTop10Status,containers:document.querySelectorAll('.homeSectionsContainer').length,body:document.body.innerText.slice(0,1000)})).catch(()=>null));
+    console.log('Browser diagnostics', await page.evaluate(()=>({url:location.href,status:window.__localTop10Status,containers:document.querySelectorAll('.homeSectionsContainer').length,main:Array.from(document.querySelectorAll('main,#homeTab,#indexPage,.homePage')).map(n=>({tag:n.tagName,id:n.id,classes:n.className})),body:document.body.innerText.slice(0,1000)})).catch(()=>null));
     throw e;
   } finally { await browser.close(); }
 })().catch(err=>{console.error(err.message);process.exitCode=1;});

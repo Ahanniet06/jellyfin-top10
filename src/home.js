@@ -27,13 +27,36 @@
   let cache=null, pending=null, retryAt=0, generation=0, currentKey='', timer;
   function getContext() {
     const api=window.ApiClient;
-    if (!api || !api.getCurrentUserId || !api.getUrl || !api.ajax) return null;
+    diagnostics.client = { present: !!api, getCurrentUserId:typeof api?.getCurrentUserId, getUrl:typeof api?.getUrl, ajax:typeof api?.ajax, accessToken:typeof api?.accessToken };
+    if (!api || typeof api.getCurrentUserId !== 'function' || typeof api.getUrl !== 'function') return null;
     const user=api.getCurrentUserId(); if (!user) return null;
-    const key=String(api.getUrl(''))+'|'+user;
+    const root=new URL('../',document.baseURI);
+    const server=new URL(api.getUrl(''),root);
+    if(server.origin!==root.origin || server.pathname.replace(/\\/$/,'')!==root.pathname.replace(/\\/$/,'')) return null;
+    const key=server.href+'|'+user;
     return {api,user,key};
   }
+  async function getRanking(ctx) {
+    const api=ctx.api;
+    if (typeof api.accessToken === 'function') {
+      const session=api.accessToken();
+      if(session) {
+        const url=new URL(api.getUrl('Top10/Items'),document.baseURI);
+        const expected=new URL('../Top10/Items',document.baseURI);
+        if(url.origin!==expected.origin || url.pathname!==expected.pathname) throw new Error('Unexpected API address');
+        const response=await fetch(url,{headers:{Authorization:'MediaBrowser Client="Top10", Device="Browser", DeviceId="Top10-Web", Version="1.2.0", Token='+JSON.stringify(session)},cache:'no-store',redirect:'error'});
+        if(!response.ok) throw new Error('HTTP '+response.status);
+        return response.json();
+      }
+    }
+    if(typeof api.ajax==='function')return api.ajax({type:'GET',url:api.getUrl('Top10/Items'),dataType:'json'});
+    throw new Error('No supported authenticated API method');
+  }
   function container() {
-    const nodes=document.querySelectorAll('#indexPage .homeSectionsContainer, #homeTab .homeSectionsContainer, #indexPage #homeTab .sections, .homePage .tabContent[data-index="0"] .sections');
+    if(!/^#\\/home(?:\\.html)?(?:[?#]|$)/.test(location.hash)) return null;
+    const q=new URLSearchParams(location.hash.split('?')[1]||'');
+    if(q.has('tab') && !['0','home'].includes(q.get('tab')))return null;
+    const nodes=document.querySelectorAll('#indexPage .homeSectionsContainer, #homeTab .homeSectionsContainer, #homeTab .sections, .homeSectionsContainer, #homeTab, #indexPage.homePage, .page.homePage, main.MuiBox-root, #reactRoot main');
     for (const n of nodes) {
       if (n.closest('.hide, [hidden], [aria-hidden="true"]') || !n.getClientRects().length) continue;
       return n;
@@ -82,6 +105,7 @@
     try {ctx=getContext();target=container();} catch {return;}
     const nextKey=ctx?.key||'';
     if(nextKey!==currentKey){currentKey=nextKey;generation++;cache=null;pending=null;retryAt=0;document.getElementById(SECTION)?.remove();}
+    if(!target){document.getElementById(SECTION)?.remove();}
     if(!ctx||!target){ diagnostics.stage = !ctx ? 'waiting-for-api-client' : 'waiting-for-home-container'; return; }
     diagnostics.stage='home-found';
     if(cache){render(target,ctx,cache.items);diagnostics.stage='rendered';if(Date.now()-cache.time<TTL)return;}
@@ -91,7 +115,7 @@
       const loading=makeRow([],ctx); loading.dataset.signature='loading'; loading.querySelector('p').textContent='Chargement du classement…'; target.prepend(loading);
     }
     try{
-      const result=await ctx.api.ajax({type:'GET',url:ctx.api.getUrl('Top10/Items'),dataType:'json'});
+      const result=await getRanking(ctx);
       if(g!==generation||getContext()?.key!==ctx.key)return;
       if(!Array.isArray(result?.Items))throw new Error('Invalid Top10 response');
       const seen=new Set();const items=result.Items.filter(x=>x.Type==='Movie'&&/^[a-f0-9-]{32,36}$/i.test(x.Id||'')&&!seen.has(x.Id)&&seen.add(x.Id)).slice(0,10);
