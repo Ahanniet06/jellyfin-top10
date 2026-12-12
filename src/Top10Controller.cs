@@ -37,6 +37,25 @@ public sealed class Top10Controller(RankingStore store, PopularityService popula
             EmptyMessage=cfg.Source=="Local"?"Le classement se remplira après les premiers visionnages.":snap==null?"Le classement TMDB sera disponible après la première actualisation.":"Aucun film disponible avec un identifiant TMDB correspondant."});
     }
     [Authorize(Policy = Policies.RequiresElevation)]
+    [HttpGet("Settings")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public IActionResult Settings() => Ok(PluginConfiguration.Current);
+
+    [Authorize(Policy = Policies.RequiresElevation)]
+    [HttpPost("Settings")]
+    public IActionResult SaveSettings([FromBody] PluginConfiguration config)
+    {
+        if (config.MovieCount < 5 || config.MovieCount > 50 || config.RefreshHourUtc < 8 || config.RefreshHourUtc > 23 ||
+            (config.Source != "TMDB" && config.Source != "Local") || (config.Title?.Length ?? 0) > 120)
+            return BadRequest("Invalid Top10 settings");
+        var plugin = Plugin.Instance;
+        if (plugin is null) return StatusCode(503);
+        config.Title = config.Title?.Trim() ?? "";
+        plugin.UpdateConfiguration(config);
+        return Ok(plugin.Configuration);
+    }
+
+    [Authorize(Policy = Policies.RequiresElevation)]
     [HttpGet("Status")]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public IActionResult Status() => Ok(popularity.Status());

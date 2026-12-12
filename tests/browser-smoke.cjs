@@ -24,7 +24,8 @@ async function req(path, method='GET', body, token) {
   const cfg=await req(configPath,'GET',undefined,login.AccessToken);
   assert.equal(cfg.MovieCount,10);
   assert.equal(cfg.Source,'TMDB');
-  await req(configPath,'POST',{...cfg,AutoRefresh:false},login.AccessToken);
+  await req('/Top10/Settings','POST',{...cfg,AutoRefresh:false},login.AccessToken);
+  assert.equal((await req('/Top10/Settings','GET',undefined,login.AccessToken)).AutoRefresh,false);
   await req('/Top10/Status','GET',undefined,login.AccessToken);
   const browser=await chromium.launch({headless:true});
   const page=await browser.newPage();
@@ -49,12 +50,14 @@ async function req(path, method='GET', body, token) {
     console.log('PASS: section visible after reload');
     await page.goto(base+'/web/index.html#/configurationpage?name=Top10Settings');
     await page.locator('#top10Count').waitFor({state:'visible',timeout:45000});
-    await page.waitForFunction(()=>document.querySelector('#top10Count')?.value==='10',{},{timeout:20000});
+    await page.waitForFunction(()=>document.querySelector('#top10Count')?.value==='10'&&!document.querySelector('#top10Count')?.disabled,{},{timeout:20000});
     await page.locator('#top10Count').fill('15');
     await page.locator('#top10Title').fill('Test TMDB');
     await page.locator('#top10SettingsForm button[type=submit]').click();
     await page.waitForFunction(()=>document.querySelector('#top10SettingsMessage')?.textContent==='Paramètres enregistrés.',{},{timeout:20000});
-    const updated=await req(configPath,'GET',undefined,login.AccessToken);
+    const updated=await req('/Top10/Settings','GET',undefined,login.AccessToken);
+    const nativeConfig=await req(configPath,'GET',undefined,login.AccessToken);
+    assert.equal(nativeConfig.MovieCount,15);
     assert.equal(updated.MovieCount,15);assert.equal(updated.Title,'Test TMDB');
     await page.locator('#top10Refresh').click();
     await page.waitForFunction(()=>document.querySelector('#top10SettingsMessage')?.textContent==='Actualisation demandée.',{},{timeout:20000});
