@@ -1,0 +1,100 @@
+(() => {
+  'use strict';
+  const KEY = '__localTop10v1';
+  if (window[KEY]) return;
+  window[KEY] = true;
+  const SECTION = 'local-top10-section', TTL = 60 * 1000;
+  const css = `
+    #${SECTION} { margin: 1.4em 0 2em; color: inherit; }
+    #${SECTION} .lt10-head { display:flex; align-items:center; justify-content:space-between; padding:0 3.3%; gap:1em; }
+    #${SECTION} h2 { margin:0 0 .45em; font-size:1.55em; font-weight:700; }
+    #${SECTION} .lt10-track { display:flex; gap:clamp(12px,1.3vw,24px); overflow-x:auto; overflow-y:hidden; padding:8px 3.3% 12px; scroll-snap-type:x proximity; scrollbar-width:thin; }
+    #${SECTION} .lt10-card { position:relative; flex:0 0 clamp(175px,20vw,265px); aspect-ratio:1.30; scroll-snap-align:start; display:block; text-decoration:none; color:inherit; border-radius:5px; }
+    #${SECTION} .lt10-rank { position:absolute; left:0; bottom:-.01em; z-index:1; font-family:Arial,Helvetica,sans-serif; font-weight:900; font-size:clamp(100px,13vw,185px); line-height:.83; letter-spacing:-.14em; color:#151515; -webkit-text-stroke:2px #aaa; text-shadow:0 2px 6px #000; pointer-events:none; }
+    #${SECTION} .lt10-card[data-rank="10"] .lt10-rank { font-size:clamp(75px,9vw,135px); letter-spacing:-.16em; }
+    #${SECTION} .lt10-poster { position:absolute; right:0; top:0; height:100%; aspect-ratio:2/3; border-radius:6px; overflow:hidden; background:#262626; box-shadow:0 3px 12px #0007; display:grid; place-items:center; transition:transform .18s ease; }
+    #${SECTION} .lt10-poster img { height:100%; width:100%; object-fit:cover; position:absolute; inset:0; }
+    #${SECTION} .lt10-name { padding:8px; text-align:center; font-size:.95em; color:white; }
+    #${SECTION} .lt10-card:hover .lt10-poster, #${SECTION} .lt10-card:focus-within .lt10-poster { transform:scale(1.035); }
+    #${SECTION} .lt10-poster:focus-visible { outline:2px solid currentColor; outline-offset:3px; }
+    #${SECTION} .lt10-controls { display:flex; gap:6px; }
+    #${SECTION} .lt10-controls button { border:0; border-radius:50%; width:35px; height:35px; background:#8883; color:inherit; font-size:24px; cursor:pointer; }
+    @media (max-width:600px) { #${SECTION} .lt10-card { flex-basis:170px; } #${SECTION} .lt10-rank { font-size:116px; } #${SECTION} .lt10-card[data-rank="10"] .lt10-rank { font-size:86px; } #${SECTION} h2 {font-size:1.25em;} }
+    @media (prefers-reduced-motion:reduce) { #${SECTION} .lt10-poster {transition:none;} }
+  `;
+  const style = document.createElement('style'); style.id='local-top10-style'; style.textContent=css; document.head.append(style);
+  let cache=null, pending=null, retryAt=0, generation=0, currentKey='', timer;
+  function getContext() {
+    const api=window.ApiClient;
+    if (!api || !api.getCurrentUserId || !api.getUrl || !api.ajax) return null;
+    const user=api.getCurrentUserId(); if (!user) return null;
+    const key=String(api.getUrl(''))+'|'+user;
+    return {api,user,key};
+  }
+  function container() {
+    const nodes=document.querySelectorAll('#indexPage #homeTab .sections, .homePage .tabContent[data-index="0"] .sections, #homeTab .homeSectionsContainer');
+    for (const n of nodes) {
+      if (n.closest('.hide, [hidden], [aria-hidden="true"]') || !n.getClientRects().length) continue;
+      if (n.children.length && !n.querySelector('.centerMessage')) return n;
+    }
+    return null;
+  }
+  function el(tag, cls, text) {
+    const x=document.createElement(tag); if(cls) x.className=cls; if(text!=null)x.textContent=text; return x;
+  }
+  function makeRow(items,ctx) {
+    const row=el('section','verticalSection'); row.id=SECTION; row.dataset.owner=ctx.key;
+    const head=el('div','lt10-head'); head.append(el('h2','', 'Top 10 des films cette semaine'));
+    const controls=el('div','lt10-controls');
+    const track=el('div','lt10-track'); track.setAttribute('role','list');
+    for(const [direction,label,arrow] of [[-1,'Précédent','‹'],[1,'Suivant','›']]) {
+      const button=el('button','',arrow); button.type='button';button.setAttribute('aria-label',label);
+      button.addEventListener('click',()=>track.scrollBy({left:direction*track.clientWidth*.8,behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'})); controls.append(button);
+    }
+    head.append(controls);row.append(head,track);
+    if (!items.length) { controls.hidden=true; const empty=el('p','','Le classement se remplira après les premiers visionnages.'); empty.style.padding='0 3.3%'; row.append(empty); }
+    items.forEach((item,index)=>{
+      const n=index+1; const wrapper=el('div','lt10-card');wrapper.setAttribute('role','listitem');wrapper.dataset.rank=String(n);
+      const card=el('a','lt10-poster'); const name=String(item.Name||'Film');card.setAttribute('aria-label',`${n}. ${name}`);card.title=name;
+      const server=typeof ctx.api.serverId==='function'?ctx.api.serverId():item.ServerId;
+      card.href='#/details?id='+encodeURIComponent(item.Id)+(server?'&serverId='+encodeURIComponent(server):'');
+      const rank=el('span','lt10-rank',n);rank.setAttribute('aria-hidden','true');
+      card.append(el('span','lt10-name',name));
+      if(item.ImageTags?.Primary){const img=el('img');img.alt='';img.loading='lazy';img.decoding='async';img.addEventListener('error',()=>img.remove());img.src=ctx.api.getUrl('Items/'+encodeURIComponent(item.Id)+'/Images/Primary',{tag:item.ImageTags.Primary,maxWidth:420,quality:85});card.append(img);}
+      wrapper.append(rank,card);track.append(wrapper);
+    });
+    return row;
+  }
+  function render(target,ctx,items){
+    if(!target.isConnected || container()!==target || getContext()?.key!==ctx.key)return;
+    const old=document.getElementById(SECTION);
+    
+    const signature=JSON.stringify(items.map(x=>[x.Id,x.Name,x.ImageTags?.Primary]));
+    if(old?.parentElement===target && old.dataset.owner===ctx.key && old.dataset.signature===signature)return;
+    old?.remove();const row=makeRow(items,ctx);row.dataset.signature=signature;
+    // As a separate row between the first native section and the rest, without changing native content.
+    const first=Array.from(target.children).find(x=>x.classList.contains('verticalSection') && x.getClientRects().length && x.children.length);
+    if(first)first.after(row);else target.prepend(row);
+  }
+  async function tick(){
+    let ctx,target;
+    try {ctx=getContext();target=container();} catch {return;}
+    const nextKey=ctx?.key||'';
+    if(nextKey!==currentKey){currentKey=nextKey;generation++;cache=null;pending=null;retryAt=0;document.getElementById(SECTION)?.remove();}
+    if(!ctx||!target)return;
+    if(cache){render(target,ctx,cache.items);if(Date.now()-cache.time<TTL)return;}
+    if(pending||Date.now()<retryAt)return;
+    const g=generation;const marker={};pending=marker;
+    try{
+      const result=await ctx.api.ajax({type:'GET',url:ctx.api.getUrl('Top10/Items'),dataType:'json'});
+      if(g!==generation||getContext()?.key!==ctx.key)return;
+      if(!Array.isArray(result?.Items))throw new Error('Invalid Top10 response');
+      const seen=new Set();const items=result.Items.filter(x=>x.Type==='Movie'&&/^[a-f0-9-]{32,36}$/i.test(x.Id||'')&&!seen.has(x.Id)&&seen.add(x.Id)).slice(0,10);
+      cache={items,time:Date.now()};retryAt=0; const active=container();if(active)render(active,ctx,items);
+    }catch(error){if(g===generation){retryAt=Date.now()+30000;cache=null;document.getElementById(SECTION)?.remove();console.warn('[Local Top10] Ranking unavailable',error);}}
+    finally{if(pending===marker)pending=null;}
+  }
+  function schedule(){clearTimeout(timer);timer=setTimeout(tick,120);}
+  new MutationObserver(schedule).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['class','hidden','aria-hidden']});
+  window.addEventListener('hashchange',schedule);setInterval(tick,3000);schedule();
+})();
