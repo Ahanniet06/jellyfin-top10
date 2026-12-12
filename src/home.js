@@ -3,7 +3,7 @@
   const KEY = '__localTop10v1';
   if (window[KEY]) return;
   window[KEY] = true;
-  const diagnostics = window.__localTop10Status = { stage: 'script-loaded', version: '1.3.1.0' };
+  const diagnostics = window.__localTop10Status = { stage: 'script-loaded', version: '1.3.2.0' };
   const SECTION = 'local-top10-section', TTL = 60 * 1000;
   const css = `
     #${SECTION} { margin: 1.4em 0 2em; color: inherit; }
@@ -41,8 +41,10 @@
     const session=typeof api.accessToken==='function'?api.accessToken():null;
     diagnostics.context={hasUser:!!user,hasSession:!!session,addressMatches:true};
     if(!session && !user) return null;
-    if(session!==lastSession || user!==lastUser) {
-      lastSession=session;lastUser=user;sessionGeneration++;
+    // During a profile overlay the client can temporarily omit its user id; a stable authenticated token still identifies the same session.
+    const identityUser=user||(session&&session===lastSession?lastUser:null);
+    if(session!==lastSession || identityUser!==lastUser) {
+      lastSession=session;lastUser=identityUser;sessionGeneration++;
     }
     const key=endpoint.origin+endpoint.pathname+'|'+sessionGeneration;
     return {api,user,key,endpoint:expected};
@@ -53,7 +55,7 @@
       const session=api.accessToken();
       if(session) {
         const url=ctx.endpoint;
-        const response=await fetch(url,{headers:{Authorization:'MediaBrowser Client="Top10", Device="Browser", DeviceId="Top10-Web", Version="1.3.1", Token='+JSON.stringify(session)},cache:'no-store',redirect:'error'});
+        const response=await fetch(url,{headers:{Authorization:'MediaBrowser Client="Top10", Device="Browser", DeviceId="Top10-Web", Version="1.3.2", Token='+JSON.stringify(session)},cache:'no-store',redirect:'error'});
         if(!response.ok) throw new Error('HTTP '+response.status);
         return response.json();
       }
@@ -61,10 +63,13 @@
     if(typeof api.ajax==='function')return api.ajax({type:'GET',url:api.getUrl('Top10/Items'),dataType:'json'});
     throw new Error('No supported authenticated API method');
   }
-  function container() {
-    if(!['#/home','#/home.html'].includes(location.hash.split('?')[0])) return null;
+  function isHomeRoute() {
+    if(!['#/home','#/home.html'].includes(location.hash.split('?')[0]))return false;
     const q=new URLSearchParams(location.hash.split('?')[1]||'');
-    if(q.has('tab') && !['0','home'].includes(q.get('tab')))return null;
+    return !q.has('tab')||['0','home'].includes(q.get('tab'));
+  }
+  function container() {
+    if(!isHomeRoute())return null;
     const nodes=[...document.querySelectorAll('#homeTab .homeSectionsContainer, #indexPage .homeSectionsContainer, #homeTab .sections'), ...document.querySelectorAll('#homeTab, #indexPage.homePage')];
     for (const n of nodes) {
       if (n.closest('.hide, [hidden], [aria-hidden="true"]') || !n.getClientRects().length) continue;
@@ -114,7 +119,8 @@
     try {ctx=getContext();target=container();} catch (error) { diagnostics.stage='context-error';diagnostics.error=String(error?.name||'Error');return; }
     const nextKey=ctx?.key||'';
     if(nextKey!==currentKey){currentKey=nextKey;invalidate();}
-    if(!target)document.getElementById(SECTION)?.remove();
+    // Native menus can temporarily hide the home tree with aria-hidden. Keep the existing row mounted until the actual route changes.
+    if(!target&&!isHomeRoute())document.getElementById(SECTION)?.remove();
     if(!ctx){diagnostics.stage='waiting-for-api-client';return;}
     // Cache belongs only to the current authenticated session, never to persistent browser storage.
     const fresh=cache && Date.now()-cache.time<TTL;

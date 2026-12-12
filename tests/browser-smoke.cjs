@@ -68,6 +68,18 @@ async function req(path, method='GET', body, token) {
     await page.locator('#local-top10-section').waitFor({state:'visible',timeout:45000});
     await page.waitForFunction(()=>document.querySelector('#local-top10-section h2')?.textContent==='Test TMDB',{},{timeout:30000});
     console.log('PASS: admin settings saved, refresh requested, configured title visible');
+    // Reproduce a native overlay making the home content temporarily inaccessible without navigating away.
+    await page.evaluate(()=>{
+      const home=document.getElementById('homeTab');
+      window.__top10OverlayRow=document.getElementById('local-top10-section');
+      home.setAttribute('aria-hidden','true');
+    });
+    await page.waitForTimeout(1200);
+    assert(await page.evaluate(()=>window.__top10OverlayRow?.isConnected),'Temporary home overlay must not detach the ranking');
+    await page.evaluate(()=>document.getElementById('homeTab').removeAttribute('aria-hidden'));
+    await page.locator('#local-top10-section').waitFor({state:'visible',timeout:5000});
+    assert(await page.evaluate(()=>window.__top10OverlayRow===document.getElementById('local-top10-section')),'Overlay dismissal must retain the same ranking row');
+    console.log('PASS: temporarily hidden home retains ranking across overlay');
     let rankingRequests=0;
     const countRankingRequest=r=>{if(new URL(r.url()).pathname.endsWith('/Top10/Items'))rankingRequests++;};
     page.on('request',countRankingRequest);
