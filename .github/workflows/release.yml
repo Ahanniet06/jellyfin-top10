@@ -17,11 +17,11 @@ jobs:
       ABI: 10.11.11.0
       JELLYFIN_VERSION: 10.11.11
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '9.0.x'
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: '22'
       - name: Test ranking and check JavaScript syntax
@@ -38,10 +38,11 @@ jobs:
           trap 'docker logs jellyfin-top10-smoke; docker rm -f jellyfin-top10-smoke' EXIT
           base=http://127.0.0.1:18096
           for i in {1..90}; do
-            if curl -fsS "$base/health" >/dev/null 2>&1; then break; fi
+            if [ "$(curl -fsS "$base/health" 2>/dev/null || true)" = "Healthy" ]; then break; fi
             sleep 2
           done
-          curl -fsS "$base/health"
+          test "$(curl -fsS "$base/health")" = "Healthy"
+          docker logs jellyfin-top10-smoke 2>&1 | grep -F "Loaded plugin: Top 10"
           curl -fsS "$base/web/index.html" -o /tmp/top10-index.html
           grep -F 'Top10/HomeScript' /tmp/top10-index.html
           curl -fsS "$base/Top10/HomeScript" -o /tmp/top10-script.js

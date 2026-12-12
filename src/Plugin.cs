@@ -8,6 +8,13 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Jellyfin.Plugin.Top10;
 public sealed class Plugin : BasePlugin
 {
+    public Plugin()
+    {
+        var assembly = typeof(Plugin).Assembly;
+        var location = assembly.Location;
+        SetAttributes(location, Path.GetDirectoryName(location)!, assembly.GetName().Version!);
+    }
+
     public override string Name => "Top 10";
     public override string Description => "Weekly most watched movies on Jellyfin Web.";
     public override Guid Id => new("f605f532-27bf-47b6-899b-5ca54c160a02");
