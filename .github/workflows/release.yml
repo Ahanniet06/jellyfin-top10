@@ -13,14 +13,14 @@ jobs:
   release:
     runs-on: ubuntu-latest
     env:
-      VERSION: 1.0.0.0
-      ABI: 10.11.11.0
-      JELLYFIN_VERSION: 10.11.11
+      VERSION: 1.1.0.0
+      ABI: 12.4.0.0
+      JELLYFIN_VERSION: '12.4'
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-dotnet@v5
         with:
-          dotnet-version: '9.0.x'
+          dotnet-version: '10.0.x'
       - uses: actions/setup-node@v5
         with:
           node-version: '22'
@@ -32,8 +32,8 @@ jobs:
         run: dotnet build src/Jellyfin.Plugin.Top10.csproj -c Release -o build
       - name: Test plugin inside a real Jellyfin server
         run: |
-          mkdir -p smoke-config/plugins/Top10_1.0.0.0
-          cp build/Jellyfin.Plugin.Top10.dll smoke-config/plugins/Top10_1.0.0.0/
+          mkdir -p smoke-config/plugins/Top10_1.1.0.0
+          cp build/Jellyfin.Plugin.Top10.dll smoke-config/plugins/Top10_1.1.0.0/
           docker run -d --name jellyfin-top10-smoke -p 127.0.0.1:18096:8096 -v "$PWD/smoke-config:/config" "jellyfin/jellyfin:$JELLYFIN_VERSION"
           trap 'docker logs jellyfin-top10-smoke; docker rm -f jellyfin-top10-smoke' EXIT
           base=http://127.0.0.1:18096
@@ -63,13 +63,13 @@ jobs:
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" "dist/$asset" --clobber
           else
-            gh release create "$tag" "dist/$asset" --target "$GITHUB_SHA" --title "Top 10 $VERSION" --notes 'Weekly movie rankings for Jellyfin Web; tested against Jellyfin 10.11.11.'
+            gh release create "$tag" "dist/$asset" --target "$GITHUB_SHA" --title "Top 10 $VERSION" --notes 'Weekly movie rankings for Jellyfin Web; tested against Jellyfin 12.4.'
           fi
           python3 - <<'PY'
           import os, hashlib, json, datetime, pathlib
           v=os.environ['VERSION']; asset=f'Jellyfin.Plugin.Top10_{v}.zip'
           package=pathlib.Path('dist',asset)
-          manifest=[{'guid':'f605f532-27bf-47b6-899b-5ca54c160a02','name':'Top 10','description':'Weekly most watched movies on Jellyfin Web.','overview':'Netflix-style weekly Top 10 on the home screen.','owner':os.environ['GITHUB_REPOSITORY_OWNER'],'category':'General','versions':[{'version':v,'targetAbi':os.environ['ABI'],'sourceUrl':f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases/download/v{v}/{asset}",'checksum':hashlib.md5(package.read_bytes()).hexdigest(),'timestamp':datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),'changelog':'Initial release.'}]}]
+          manifest=[{'guid':'f605f532-27bf-47b6-899b-5ca54c160a02','name':'Top 10','description':'Weekly most watched movies on Jellyfin Web.','overview':'Netflix-style weekly Top 10 on the home screen.','owner':os.environ['GITHUB_REPOSITORY_OWNER'],'category':'General','versions':[{'version':v,'targetAbi':os.environ['ABI'],'sourceUrl':f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases/download/v{v}/{asset}",'checksum':hashlib.md5(package.read_bytes()).hexdigest(),'timestamp':datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),'changelog':'Rebuilt and smoke-tested for Jellyfin 12.4.'}]}]
           pathlib.Path('manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
           PY
           git config user.name 'github-actions[bot]'
