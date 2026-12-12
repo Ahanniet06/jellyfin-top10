@@ -64,7 +64,7 @@ form.addEventListener('submit',async e=>{
   await request('Top10/Settings','POST',c);
   const saved=await request('Top10/Settings');
   if(Object.keys(c).some(k=>saved[k]!==c[k]))throw new Error('Settings not persisted');
-  msg.textContent='Paramètres enregistrés.';await updateStatus();
+  window.dispatchEvent(new Event('top10-settings-saved'));msg.textContent='Paramètres enregistrés.';await updateStatus();
  }catch{msg.textContent='Échec de l’enregistrement.';}finally{disable(false);}
 });
 refresh.addEventListener('click',async()=>{refresh.disabled=true;try{await request('Top10/Refresh','POST');msg.textContent='Actualisation demandée.';await updateStatus();}catch{msg.textContent='Impossible de lancer l’actualisation.';refresh.disabled=false;}});

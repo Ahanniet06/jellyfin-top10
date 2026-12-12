@@ -132,7 +132,9 @@
     }catch(error){if(g===generation){retryAt=Date.now()+30000;cache=null;diagnostics.stage='api-error';diagnostics.error=String(error?.status || error?.message || error);const active=container();if(active){render(active,ctx,[]);const row=document.getElementById(SECTION);if(row){row.dataset.signature='error';row.querySelector('p').textContent='Classement momentanément indisponible.';}}console.warn('[Local Top10] Ranking unavailable',error);}}
     finally{if(pending===marker)pending=null;}
   }
+  function invalidate(){generation++;cache=null;pending=null;retryAt=0;document.getElementById(SECTION)?.remove();}
   function schedule(){clearTimeout(timer);timer=setTimeout(tick,120);}
   new MutationObserver(schedule).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['class','hidden','aria-hidden']});
-  window.addEventListener('hashchange',schedule);setInterval(tick,3000);schedule();
+  window.addEventListener('hashchange',()=>{invalidate();schedule();});
+  window.addEventListener('top10-settings-saved',()=>{invalidate();schedule();});setInterval(tick,3000);schedule();
 })();

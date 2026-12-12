@@ -59,6 +59,9 @@ async function req(path, method='GET', body, token) {
     const nativeConfig=await req(configPath,'GET',undefined,login.AccessToken);
     assert.equal(nativeConfig.MovieCount,15);
     assert.equal(updated.MovieCount,15);assert.equal(updated.Title,'Test TMDB');
+    const afterSave=await req('/Top10/Items','GET',undefined,login.AccessToken);
+    assert.equal(afterSave.Title,'Test TMDB');
+    console.log('PASS: persisted configuration and ranking API use new title');
     await page.locator('#top10Refresh').click();
     await page.waitForFunction(()=>document.querySelector('#top10SettingsMessage')?.textContent==='Actualisation demandée.',{},{timeout:20000});
     await page.goto(base+'/web/index.html#/home');
