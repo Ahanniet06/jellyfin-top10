@@ -112,7 +112,7 @@ async function req(path, method='GET', body, token) {
           return Array.from(fixture.children).map(card=>{
             const rank=card.firstElementChild,poster=card.lastElementChild;
             const c=card.getBoundingClientRect(),r=rank.getBoundingClientRect(),p=poster.getBoundingClientRect();
-            return {rank:rank.textContent,left:r.left-c.left,overlap:r.right-p.left,posterHeightRatio:p.height/c.width,posterAspect:p.width/p.height,rankWidth:r.width,cardWidth:c.width,posterAbove:Number(getComputedStyle(poster).zIndex)>Number(getComputedStyle(rank).zIndex),masked:getComputedStyle(rank).maskImage!=='none'};
+            return {rank:rank.textContent,left:r.left-c.left,overlap:r.right-p.left,posterHeightRatio:p.height/c.width,posterAspect:p.width/p.height,rankWidth:r.width,cardWidth:c.width,fontHeightRatio:parseFloat(getComputedStyle(rank).fontSize)/p.height,transparent:getComputedStyle(rank).color==='rgba(0, 0, 0, 0)',strokeWidth:parseFloat(getComputedStyle(rank).webkitTextStrokeWidth),posterAbove:Number(getComputedStyle(poster).zIndex)>Number(getComputedStyle(rank).zIndex),masked:getComputedStyle(rank).maskImage!=='none'};
           });
         }finally{fixture.remove();}
       });
@@ -122,6 +122,8 @@ async function req(path, method='GET', body, token) {
         assert(g.overlap/g.cardWidth>(wide?.05:.09)&&g.overlap/g.cardWidth<(wide?.08:.12),'Rank overlap must match its digit count at '+width+': '+JSON.stringify(g));
         assert(g.overlap/g.rankWidth<(wide?.20:.30),'Poster must not obscure too much of the rank: '+JSON.stringify(g));
         assert(g.posterAbove&&g.masked,'Poster must cover the rank, not the reverse');
+        assert(g.transparent&&g.strokeWidth>=1.9,'Rank must be hollow with a visible outline');
+        assert(g.fontHeightRatio>(wide?.96:1.30)&&g.fontHeightRatio<(wide?1.02:1.38),'Rank typography must match the new tall outline style');
         assert(g.posterHeightRatio>0.82&&g.posterHeightRatio<0.85,'Poster should be about 8% taller than the original');
         assert(Math.abs(g.posterAspect-2/3)<0.02,'Poster must preserve the original aspect ratio');
       }
