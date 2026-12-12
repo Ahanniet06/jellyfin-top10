@@ -3,24 +3,24 @@
   const KEY = '__localTop10v1';
   if (window[KEY]) return;
   window[KEY] = true;
-  const diagnostics = window.__localTop10Status = { stage: 'script-loaded', version: '1.3.2.0' };
+  const diagnostics = window.__localTop10Status = { stage: 'script-loaded', version: '1.3.3.0' };
   const SECTION = 'local-top10-section', TTL = 60 * 1000;
   const css = `
     #${SECTION} { margin: 1.4em 0 2em; color: inherit; }
     #${SECTION} .lt10-head { display:flex; align-items:center; justify-content:space-between; padding:0 3.3%; gap:1em; }
     #${SECTION} h2 { margin:0 0 .45em; font-size:1.55em; font-weight:700; }
     #${SECTION} .lt10-track { display:flex; gap:clamp(12px,1.3vw,24px); overflow-x:auto; overflow-y:hidden; padding:8px 3.3% 12px; scroll-snap-type:x proximity; scrollbar-width:thin; }
-    #${SECTION} .lt10-card { position:relative; flex:0 0 clamp(175px,20vw,265px); aspect-ratio:1.30; scroll-snap-align:start; display:block; text-decoration:none; color:inherit; border-radius:5px; }
-    #${SECTION} .lt10-rank { position:absolute; left:0; bottom:-.01em; z-index:1; font-family:Arial,Helvetica,sans-serif; font-weight:900; font-size:clamp(100px,13vw,185px); line-height:.83; letter-spacing:-.14em; color:#151515; -webkit-text-stroke:2px #aaa; text-shadow:0 2px 6px #000; pointer-events:none; }
-    #${SECTION} .lt10-card[data-wide="true"] .lt10-rank { font-size:clamp(75px,9vw,135px); letter-spacing:-.16em; }
-    #${SECTION} .lt10-poster { position:absolute; right:0; top:0; height:100%; aspect-ratio:2/3; border-radius:6px; overflow:hidden; background:#262626; box-shadow:0 3px 12px #0007; display:grid; place-items:center; transition:transform .18s ease; }
+    #${SECTION} .lt10-card { position:relative; flex:0 0 clamp(175px,20vw,265px); aspect-ratio:1.30; container-type:inline-size; scroll-snap-align:start; display:block; text-decoration:none; color:inherit; border-radius:5px; }
+    #${SECTION} .lt10-rank { position:absolute; right:43%; bottom:0; z-index:1; font-family:Arial,Helvetica,sans-serif; font-weight:900; font-size:clamp(100px,13vw,185px); font-size:80cqw; line-height:.83; letter-spacing:-.055em; font-variant-numeric:tabular-nums; white-space:nowrap; color:#151515; -webkit-text-stroke:2px #aaa; text-shadow:0 2px 6px #000; -webkit-mask-image:linear-gradient(to right,#000 0%,#000 70%,#0008 91%,transparent 100%); mask-image:linear-gradient(to right,#000 0%,#000 70%,#0008 91%,transparent 100%); pointer-events:none; }
+    #${SECTION} .lt10-card[data-wide="true"] .lt10-rank { font-size:clamp(75px,9vw,135px); font-size:52cqw; letter-spacing:-.055em; }
+    #${SECTION} .lt10-poster { position:absolute; z-index:2; right:0; top:0; height:100%; aspect-ratio:2/3; border-radius:6px; overflow:hidden; background:#262626; box-shadow:0 3px 12px #0007; display:grid; place-items:center; transition:transform .18s ease; }
     #${SECTION} .lt10-poster img { height:100%; width:100%; object-fit:cover; position:absolute; inset:0; }
     #${SECTION} .lt10-name { padding:8px; text-align:center; font-size:.95em; color:white; }
     #${SECTION} .lt10-card:hover .lt10-poster, #${SECTION} .lt10-card:focus-within .lt10-poster { transform:scale(1.035); }
     #${SECTION} .lt10-poster:focus-visible { outline:2px solid currentColor; outline-offset:3px; }
     #${SECTION} .lt10-controls { display:flex; gap:6px; }
     #${SECTION} .lt10-controls button { border:0; border-radius:50%; width:35px; height:35px; background:#8883; color:inherit; font-size:24px; cursor:pointer; }
-    @media (max-width:600px) { #${SECTION} .lt10-card { flex-basis:170px; } #${SECTION} .lt10-rank { font-size:116px; } #${SECTION} .lt10-card[data-wide="true"] .lt10-rank { font-size:86px; } #${SECTION} h2 {font-size:1.25em;} }
+    @media (max-width:600px) { #${SECTION} .lt10-card { flex-basis:170px; } #${SECTION} .lt10-rank { -webkit-text-stroke:1.6px #aaa; } #${SECTION} h2 {font-size:1.25em;} }
     @media (prefers-reduced-motion:reduce) { #${SECTION} .lt10-poster {transition:none;} }
   `;
   const style = document.createElement('style'); style.id='local-top10-style'; style.textContent=css; document.head.append(style);
@@ -55,7 +55,7 @@
       const session=api.accessToken();
       if(session) {
         const url=ctx.endpoint;
-        const response=await fetch(url,{headers:{Authorization:'MediaBrowser Client="Top10", Device="Browser", DeviceId="Top10-Web", Version="1.3.2", Token='+JSON.stringify(session)},cache:'no-store',redirect:'error'});
+        const response=await fetch(url,{headers:{Authorization:'MediaBrowser Client="Top10", Device="Browser", DeviceId="Top10-Web", Version="1.3.3", Token='+JSON.stringify(session)},cache:'no-store',redirect:'error'});
         if(!response.ok) throw new Error('HTTP '+response.status);
         return response.json();
       }

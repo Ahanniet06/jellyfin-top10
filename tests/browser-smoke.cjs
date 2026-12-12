@@ -95,6 +95,34 @@ async function req(path, method='GET', body, token) {
     assert.equal(rankingRequests,0,'Returning home with a fresh session cache must not request ranking again');
     page.off('request',countRankingRequest);
     console.log('PASS: home navigation reused ranking cache without API call; visible within',Date.now()-start,'ms of native home');
+    // Render synthetic cards using the actual shipped stylesheet, without modifying the ranking API.
+    for(const width of [390,768,1440]){
+      await page.setViewportSize({width,height:900});
+      const geometry=await page.evaluate(()=>{
+        const host=document.getElementById('local-top10-section');
+        const fixture=document.createElement('div');fixture.className='lt10-track';
+        host.append(fixture);
+        try {
+          for(const n of [1,9,10,11,50]){
+            const card=document.createElement('div');card.className='lt10-card';card.dataset.wide=String(n>=10);
+            const rank=document.createElement('span');rank.className='lt10-rank';rank.textContent=n;
+            const poster=document.createElement('a');poster.className='lt10-poster';
+            card.append(rank,poster);fixture.append(card);
+          }
+          return Array.from(fixture.children).map(card=>{
+            const rank=card.firstElementChild,poster=card.lastElementChild;
+            const c=card.getBoundingClientRect(),r=rank.getBoundingClientRect(),p=poster.getBoundingClientRect();
+            return {rank:rank.textContent,left:r.left-c.left,overlap:r.right-p.left,posterAbove:Number(getComputedStyle(poster).zIndex)>Number(getComputedStyle(rank).zIndex),masked:getComputedStyle(rank).maskImage!=='none'};
+          });
+        }finally{fixture.remove();}
+      });
+      for(const g of geometry){
+        assert(g.left>=-2,'Rank exceeds card left edge at '+width+': '+JSON.stringify(g));
+        assert(g.overlap>3&&g.overlap<45,'Rank should overlap the poster slightly at '+width+': '+JSON.stringify(g));
+        assert(g.posterAbove&&g.masked,'Rank should fade behind poster');
+      }
+      console.log('PASS: overlapping ranks 1–50 at viewport',width,geometry);
+    }
   } catch(e) {
     console.log('Browser diagnostics', await page.evaluate(()=>({url:location.href,status:window.__localTop10Status,containers:document.querySelectorAll('.homeSectionsContainer').length,main:Array.from(document.querySelectorAll('main,#homeTab,#indexPage,.homePage')).map(n=>({tag:n.tagName,id:n.id,classes:n.className})),body:document.body.innerText.slice(0,1000)})).catch(()=>null));
     throw e;
