@@ -112,14 +112,14 @@ async function req(path, method='GET', body, token) {
           return Array.from(fixture.children).map(card=>{
             const rank=card.firstElementChild,poster=card.lastElementChild;
             const c=card.getBoundingClientRect(),r=rank.getBoundingClientRect(),p=poster.getBoundingClientRect();
-            return {rank:rank.textContent,left:r.left-c.left,overlap:r.right-p.left,posterHeightRatio:p.height/c.width,posterAspect:p.width/p.height,posterAbove:Number(getComputedStyle(poster).zIndex)>Number(getComputedStyle(rank).zIndex),masked:getComputedStyle(rank).maskImage!=='none'};
+            return {rank:rank.textContent,left:r.left-c.left,overlap:r.right-p.left,posterHeightRatio:p.height/c.width,posterAspect:p.width/p.height,rankAbove:Number(getComputedStyle(rank).zIndex)>Number(getComputedStyle(poster).zIndex),masked:getComputedStyle(rank).maskImage!=='none'};
           });
         }finally{fixture.remove();}
       });
       for(const g of geometry){
         assert(g.left>=-2,'Rank exceeds card left edge at '+width+': '+JSON.stringify(g));
-        assert(g.overlap>3&&g.overlap<45,'Rank should overlap the poster slightly at '+width+': '+JSON.stringify(g));
-        assert(g.posterAbove&&g.masked,'Rank should fade behind poster');
+        assert(g.overlap>8&&g.overlap<26,'Rank should overlap the poster slightly at '+width+': '+JSON.stringify(g));
+        assert(g.rankAbove&&g.masked,'Rank gradient must be visible over the poster');
         assert(g.posterHeightRatio>0.82&&g.posterHeightRatio<0.85,'Poster should be about 8% taller than the original');
         assert(Math.abs(g.posterAspect-2/3)<0.02,'Poster must preserve the original aspect ratio');
       }
