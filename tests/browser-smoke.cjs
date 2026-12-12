@@ -2,11 +2,10 @@ const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
 const base = process.argv[2];
 const username = 'Top10Test';
-const password = 'Top10-local-CI-test-2026!';
+const password = require('node:crypto').randomUUID();
 const authorization = 'MediaBrowser Client="Top10 CI", Device="CI", DeviceId="top10-ci", Version="1.0"';
 async function req(path, method='GET', body, token) {
-  const headers = {'X-Emby-Authorization':authorization};
-  if(token) headers['X-Emby-Token']=token;
+  const headers = {Authorization: authorization + (token ? ', Token=' + JSON.stringify(token) : '')};
   if(body) headers['Content-Type']='application/json';
   const r=await fetch(base+path,{method,headers,body:body?JSON.stringify(body):undefined});
   const text=await r.text();
