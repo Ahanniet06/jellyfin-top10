@@ -1,0 +1,26 @@
+name: Diagnose Windows plugin upgrade
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/windows-upgrade.yml', 'diagnostics/windows-upgrade.ps1']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows-upgrade:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - name: Test released plugin on Windows Jellyfin 12.4
+        shell: pwsh
+        run: ./diagnostics/windows-upgrade.ps1
+      - name: Preserve diagnostic logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-jellyfin-logs
+          path: |
+            windows-smoke/*.log
+            windows-smoke/data/log/*.log
+          if-no-files-found: warn
