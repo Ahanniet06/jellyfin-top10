@@ -1,0 +1,80 @@
+name: Build, verify and publish Jellyfin plugin
+on:
+  push:
+    branches: [main]
+    paths: ['src/**', 'tests/**', '.github/workflows/release.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: top10-release
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      VERSION: 1.0.0.0
+      ABI: 10.11.11.0
+      JELLYFIN_VERSION: 10.11.11
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test ranking and check JavaScript syntax
+        run: |
+          dotnet run --project tests/RankingTests.csproj -c Release
+          node --check src/home.js
+      - name: Compile plugin
+        run: dotnet build src/Jellyfin.Plugin.Top10.csproj -c Release -o build
+      - name: Test plugin inside a real Jellyfin server
+        run: |
+          mkdir -p smoke-config/plugins/Top10_1.0.0.0
+          cp build/Jellyfin.Plugin.Top10.dll smoke-config/plugins/Top10_1.0.0.0/
+          docker run -d --name jellyfin-top10-smoke -p 127.0.0.1:18096:8096 -v "$PWD/smoke-config:/config" "jellyfin/jellyfin:$JELLYFIN_VERSION"
+          trap 'docker logs jellyfin-top10-smoke; docker rm -f jellyfin-top10-smoke' EXIT
+          base=http://127.0.0.1:18096
+          for i in {1..90}; do
+            if curl -fsS "$base/health" >/dev/null 2>&1; then break; fi
+            sleep 2
+          done
+          curl -fsS "$base/health"
+          curl -fsS "$base/web/index.html" -o /tmp/top10-index.html
+          grep -F 'Top10/HomeScript' /tmp/top10-index.html
+          curl -fsS "$base/Top10/HomeScript" -o /tmp/top10-script.js
+          cmp src/home.js /tmp/top10-script.js
+          status=$(curl -s -o /dev/null -w '%{http_code}' "$base/Top10/Items")
+          test "$status" = 401 || test "$status" = 403
+      - name: Package verified plugin
+        run: |
+          mkdir -p dist
+          zip -j "dist/Jellyfin.Plugin.Top10_${VERSION}.zip" build/Jellyfin.Plugin.Top10.dll
+      - name: Publish release and repository manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="v$VERSION"
+          asset="Jellyfin.Plugin.Top10_${VERSION}.zip"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "dist/$asset" --clobber
+          else
+            gh release create "$tag" "dist/$asset" --target "$GITHUB_SHA" --title "Top 10 $VERSION" --notes 'Weekly movie rankings for Jellyfin Web; tested against Jellyfin 10.11.11.'
+          fi
+          python3 - <<'PY'
+          import os, hashlib, json, datetime, pathlib
+          v=os.environ['VERSION']; asset=f'Jellyfin.Plugin.Top10_{v}.zip'
+          package=pathlib.Path('dist',asset)
+          manifest=[{'guid':'f605f532-27bf-47b6-899b-5ca54c160a02','name':'Top 10','description':'Weekly most watched movies on Jellyfin Web.','overview':'Netflix-style weekly Top 10 on the home screen.','owner':os.environ['GITHUB_REPOSITORY_OWNER'],'category':'General','versions':[{'version':v,'targetAbi':os.environ['ABI'],'sourceUrl':f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases/download/v{v}/{asset}",'checksum':hashlib.md5(package.read_bytes()).hexdigest(),'timestamp':datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),'changelog':'Initial release.'}]}]
+          pathlib.Path('manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
+          PY
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add manifest.json
+          if ! git diff --cached --quiet; then
+            git commit -m 'Publish Top 10 plugin manifest'
+            git push origin HEAD:main
+          fi
