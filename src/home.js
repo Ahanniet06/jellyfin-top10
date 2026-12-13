@@ -3,7 +3,7 @@
   const KEY = '__localTop10v1';
   if (window[KEY]) return;
   window[KEY] = true;
-  const diagnostics = window.__localTop10Status = { stage: 'script-loaded', version: '2.1.0.0' };
+  const diagnostics = window.__localTop10Status = { stage: 'script-loaded', version: '2.1.1.0' };
   const SECTION = 'local-top10-section', TTL = 60 * 1000, STORAGE = 'jellyfin-top10-v2', DISK_TTL = 2 * TTL;
   const css = `
     #${SECTION} { color: inherit; }
@@ -83,7 +83,7 @@
       const session=api.accessToken();
       if(session) {
         const url=ctx.endpoint;
-        const response=await fetch(url,{headers:{Authorization:'MediaBrowser Client="Top10", Device="Browser", DeviceId="Top10-Web", Version="2.1.0", Token='+JSON.stringify(session)},cache:'no-store',redirect:'error'});
+        const response=await fetch(url,{headers:{Authorization:'MediaBrowser Client="Top10", Device="Browser", DeviceId="Top10-Web", Version="2.1.1", Token='+JSON.stringify(session)},cache:'no-store',redirect:'error'});
         if(!response.ok) {const error=new Error('HTTP '+response.status);error.status=response.status;throw error;}
         return response.json();
       }
@@ -256,17 +256,6 @@
   // Discover shares the authenticated session and the Top 10 placement lifecycle.
   const DISC='local-discover-section', DISC_STORE='jellyfin-discover-v1', DISC_TTL=120000;
   const discStatus=window.__localDiscoverStatus={stage:'idle'};
-  const discStyle=el('style');discStyle.textContent=
-    '#'+DISC+' .lt10-head{display:flex;align-items:center;justify-content:space-between;padding:0 3.3%;gap:1em}'+
-    '#'+DISC+' .lt10-head h2{margin:0}'+
-    '#'+DISC+' .discover-track{display:flex;gap:12px;overflow-x:auto;padding:8px 3.3% 12px;scrollbar-width:none;scroll-snap-type:x proximity}'+
-    '#'+DISC+' .discover-track::-webkit-scrollbar{display:none}'+
-    '#'+DISC+' .discover-card{flex:0 0 clamp(112px,13vw,180px);color:inherit;text-decoration:none;scroll-snap-align:start;min-width:0}'+
-    '#'+DISC+' .discover-poster{display:grid;place-items:center;position:relative;aspect-ratio:2/3;background:var(--card-background-color,#8883);border-radius:8px;overflow:hidden;text-align:center}'+
-    '#'+DISC+' .discover-poster img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}'+
-    '#'+DISC+' .discover-card:focus-visible{outline:2px solid currentColor;outline-offset:3px}'+
-    '#'+DISC+' .discover-name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:5px}';
-  document.head.append(discStyle);
   let discKey='',discCache=null,discPending=null,discRetry=0,discRestored=false,discRevalidate=false;
   function discClear(){try{sessionStorage.removeItem(DISC_STORE);}catch{}}
   function discPlace(target,row){
@@ -275,35 +264,82 @@
     if(top.nextElementSibling!==row)top.after(row);
     return true;
   }
-  function discFallback(items,ctx,title,loading=false){
+  // Match Jellyfin's overflow portrait cards as well as regular portrait cards.
+  // The actual latest-movies renderer commonly returns overflowPortraitCard, not portraitCard.
+  const discPortrait='.card.portraitCard,.card.overflowPortraitCard,.card.mixedPortraitCard';
+  function discSources(target){
+    return Array.from(target.querySelectorAll('.itemsContainer')).filter(n=>!n.closest('#'+SECTION+', #'+DISC+', #jellyfin-featured-banner'));
+  }
+  function discShape(node){
+    const sample=node?.querySelector(discPortrait);
+    if(sample?.classList.contains('overflowPortraitCard'))return 'overflowPortrait';
+    if(sample?.classList.contains('mixedPortraitCard'))return 'mixedPortrait';
+    return node?.classList.contains('vertical-wrap')?'portrait':'overflowPortrait';
+  }
+  function discShell(source,title,native){
     const row=el('div','verticalSection');row.id=DISC;
-    const head=el('div','lt10-head sectionTitleContainer sectionTitleContainer-cards padded-left');
-    head.append(el('h2','sectionTitle sectionTitle-cards',title));
-    const track=el('div','discover-track focuscontainer-x');
-    row.append(head,track);
-    if(loading){row.setAttribute('aria-busy','true');for(let i=0;i<8;i++){const card=el('div','discover-card');card.append(el('div','discover-poster'));card.setAttribute('aria-hidden','true');track.append(card);}return row;}
-    const controls=el('div','discover-controls');head.append(controls);
-    for(const dir of [-1,1]){const b=el('button','paper-icon-button-light');b.type='button';b.setAttribute('aria-label',dir<0?'Précédent':'Suivant');b.append(el('span','material-icons',dir<0?'chevron_left':'chevron_right'));b.onclick=()=>track.scrollBy({left:dir*track.clientWidth*.8,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});controls.append(b);}
-    for(const [index,item] of items.entries()){
-      const card=el('a','discover-card');const name=String(item.Name||'Film');
+    const head=el('div','sectionTitleContainer sectionTitleContainer-cards padded-left');
+    head.append(el('h2','sectionTitle sectionTitle-cards',title));row.append(head);
+    const wrap=source?.classList.contains('vertical-wrap');
+    const track= native ? document.createElement('div',{is:'emby-itemscontainer'}) : el('div');
+    if(native)track.setAttribute('is','emby-itemscontainer');
+    track.className=wrap?'itemsContainer focuscontainer-x padded-left padded-right vertical-wrap':'itemsContainer scrollSlider focuscontainer-x';
+    if(wrap){row.append(track);}
+    else{
+      const scroller=native?document.createElement('div',{is:'emby-scroller'}):el('div');
+      if(native)scroller.setAttribute('is','emby-scroller');
+      scroller.className='padded-top-focusscale padded-bottom-focusscale';
+      scroller.setAttribute('data-centerfocus','true');
+      if(!native){scroller.style.overflowX='auto';scroller.style.scrollbarWidth='none';}
+      scroller.append(track);row.append(scroller);
+    }
+    if(!native){
+      // Some Jellyfin versions call pause/resume on all itemsContainer nodes.
+      track.pause=()=>{};track.resume=()=>{};
+    }else track.parentContainer=row;
+    return {row,track};
+  }
+  function discFallback(target,items,ctx,title,loading=false){
+    const source=discSources(target).find(n=>n.querySelector(discPortrait));
+    const shape=discShape(source);
+    const {row,track}=discShell(source,title,false);
+    row.dataset.renderer='fallback';
+    if(loading)row.setAttribute('aria-busy','true');
+    const list=loading?Array.from({length:8},()=>null):items;
+    for(const [index,item] of list.entries()){
+      const card=el('div','card '+shape+'Card');card.dataset.type='Movie';
+      const box=el('div','cardBox');const scalable=el('div','cardScalable');
+      scalable.append(el('div','cardPadder cardPadder-'+shape));box.append(scalable);card.append(box);track.append(card);
+      if(!item){card.setAttribute('aria-hidden','true');box.append(el('div','cardText cardText-first cardTextCentered','\u00a0'),el('div','cardText cardText-secondary cardTextCentered','\u00a0'));continue;}
+      card.dataset.id=item.Id;
+      const name=String(item.Name||'Film');
       const server=typeof ctx.api.serverId==='function'?ctx.api.serverId():item.ServerId;
-      card.href='#/details?id='+encodeURIComponent(item.Id)+(server?'&serverId='+encodeURIComponent(server):'');
-      card.setAttribute('aria-label',name);
-      const poster=el('div','discover-poster',name);card.append(poster,el('div','discover-name',name));
-      if(item.ImageTags?.Primary){const img=el('img');img.alt='';img.loading=index<5?'eager':'lazy';img.decoding='async';img.onerror=()=>img.remove();img.src=ctx.api.getUrl('Items/'+encodeURIComponent(item.Id)+'/Images/Primary',{tag:item.ImageTags.Primary,maxWidth:360,quality:85});poster.append(img);}
-      track.append(card);
+      const href='#/details?id='+encodeURIComponent(item.Id)+(server?'&serverId='+encodeURIComponent(server):'');
+      const poster=el('a','cardImageContainer coveredImage cardContent cardContent-shadow');poster.href=href;poster.setAttribute('aria-label',name);
+      if(item.ImageTags?.Primary){
+        const url=ctx.api.getUrl('Items/'+encodeURIComponent(item.Id)+'/Images/Primary',{tag:item.ImageTags.Primary,maxWidth:420,quality:85});
+        poster.style.backgroundImage='url('+JSON.stringify(url)+')';
+      }else poster.append(el('span','cardDefaultText',name));
+      scalable.append(poster);
+      const text=el('div','cardText cardText-first cardTextCentered');const link=el('a','textActionButton',name);link.href=href;text.append(link);
+      box.append(text,el('div','cardText cardText-secondary cardTextCentered',item.ProductionYear||'\u00a0'));
     }
     return row;
   }
   function discNative(target,items,ctx,title){
-    for(const node of target.querySelectorAll('.itemsContainer')){
-      if(node.closest('#'+SECTION+', #'+DISC)||typeof node.getItemsHtml!=='function'||!node.querySelector('.portraitCard'))continue;
+    const sources=discSources(target).filter(n=>typeof n.getItemsHtml==='function');
+    // Prefer a real movie row; a compatible empty latest-movie row can also generate cards.
+    sources.sort((a,b)=>Number(!!b.querySelector('.card[data-type="Movie"].portraitCard,.card[data-type="Movie"].overflowPortraitCard,.card[data-type="Movie"].mixedPortraitCard'))-Number(!!a.querySelector('.card[data-type="Movie"].portraitCard,.card[data-type="Movie"].overflowPortraitCard,.card[data-type="Movie"].mixedPortraitCard')));
+    for(const node of sources){
       try{
         const html=node.getItemsHtml(items),template=el('template');if(typeof html!=='string')continue;
         template.innerHTML=html;const cards=Array.from(template.content.children);
-        if(cards.length!==items.length||!cards.every((c,i)=>c.classList.contains('card')&&c.classList.contains('portraitCard')&&c.dataset.id?.replaceAll('-','').toLowerCase()===items[i].Id.replaceAll('-','').toLowerCase()))continue;
-        const row=makeNativeRow(items,ctx,title,html);
-        if(row){row.id=DISC;row.querySelector('.itemsContainer').classList.remove('lt10-native-track');return row;}
+        if(cards.length!==items.length||!cards.every((c,i)=>c.matches(discPortrait)&&c.querySelector('.cardBox')&&c.dataset.id?.replaceAll('-','').toLowerCase()===items[i].Id.replaceAll('-','').toLowerCase()))continue;
+        const {row,track}=discShell(node,title,true);
+        if(typeof track.refreshItems!=='function'||typeof track.pause!=='function'||typeof track.resume!=='function')continue;
+        track.fetchData=()=>Promise.resolve(items);
+        track.getItemsHtml=()=>html;
+        row.dataset.renderer='native';return row;
       }catch{}
     }
     return null;
@@ -313,12 +349,15 @@
     const old=document.getElementById(DISC);
     if(!selection.items.length){old?.remove();discStatus.stage='empty';return;}
     const signature=JSON.stringify([selection.title,selection.items.map(x=>[x.Id,x.Name,x.ImageTags?.Primary])]);
-    if(old?.dataset.signature===signature&&old.parentElement===target){discPlace(target,old);discStatus.stage='rendered';return;}
+    if(old?.dataset.signature===signature&&old.parentElement===target&&old.dataset.renderer==='native'){discPlace(target,old);discStatus.stage='rendered';return;}
+    const same=old?.dataset.signature===signature&&old.parentElement===target;
+    if(same&&Date.now()<Number(old.dataset.nativeRetry||0)){discPlace(target,old);return;}
     const native=discNative(target,selection.items,ctx,selection.title);
-    const row=native||discFallback(selection.items,ctx,selection.title);row.dataset.signature=signature;
+    if(same&&!native){old.dataset.nativeRetry=String(Date.now()+3000);discPlace(target,old);return;}
+    const row=native||discFallback(target,selection.items,ctx,selection.title);row.dataset.signature=signature;row.dataset.nativeRetry=String(Date.now()+3000);
     if(old?.parentElement===target)old.replaceWith(row);else{old?.remove();discPlace(target,row);}
     discPlace(target,row);discStatus.stage='rendered';discStatus.count=selection.items.length;
-    if(native){const track=row.querySelector('.itemsContainer');Promise.resolve().then(()=>track.refreshItems()).then(()=>{if(row.isConnected)row.querySelector('[is="emby-scroller"]')?.scroller?.reload();}).catch(()=>{if(!row.isConnected)return;const fallback=discFallback(selection.items,ctx,selection.title);fallback.dataset.signature=signature;row.replaceWith(fallback);});}
+    if(native){const track=row.querySelector('.itemsContainer');Promise.resolve().then(()=>track.refreshItems()).then(()=>{if(row.isConnected)row.querySelector('[is="emby-scroller"]')?.scroller?.reload();}).catch(()=>{if(!row.isConnected)return;const fallback=discFallback(target,selection.items,ctx,selection.title);fallback.dataset.signature=signature;fallback.dataset.nativeRetry=String(Date.now()+3000);row.replaceWith(fallback);});}
   }
   async function discTick(){
     const ctx=getContext(),target=container(),key=ctx?.key||'';
@@ -334,11 +373,11 @@
     const fresh=discCache&&Date.now()-discCache.time<DISC_TTL&&discCache.offset===offset;
     if(fresh&&!discRevalidate)return;
     if(document.hidden||/login|selectserver|startup/i.test(location.hash.split('?')[0])||discPending||Date.now()<discRetry)return;
-    if(target&&!discCache&&!document.getElementById(DISC)&&target.querySelector('#'+SECTION)){const loading=discFallback([],ctx,'À découvrir',true);discPlace(target,loading);}
+    if(target&&!discCache&&!document.getElementById(DISC)&&target.querySelector('#'+SECTION)){const loading=discFallback(target,[],ctx,'À découvrir',true);discPlace(target,loading);}
     const marker={};discPending=marker;discRevalidate=false;
     try{
       const url=new URL(ctx.endpoint);url.pathname=url.pathname.replace(/\/Items$/,'/Discover');url.searchParams.set('offsetMinutes',String(offset));
-      const response=await fetch(url,{headers:{Authorization:'MediaBrowser Client="Discover", Device="Browser", DeviceId="Top10-Web", Version="2.1.0", Token='+JSON.stringify(ctx.session)},cache:'no-store',redirect:'error'});
+      const response=await fetch(url,{headers:{Authorization:'MediaBrowser Client="Discover", Device="Browser", DeviceId="Top10-Web", Version="2.1.1", Token='+JSON.stringify(ctx.session)},cache:'no-store',redirect:'error'});
       if(key!==discKey||getContext()?.key!==key)return;
       if(!response.ok){const err=new Error('HTTP '+response.status);err.status=response.status;throw err;}
       const value=await response.json();if(key!==discKey||getContext()?.key!==key)return;

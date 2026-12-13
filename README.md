@@ -38,3 +38,7 @@ The ranking is inserted after the first native home section, excluding Featured 
 ## 2.1 — Uniflix Discover
 
 Une rangée de 16 films maximum, immédiatement sous le Top 10, sans nouveau dépôt ni clé API. La sélection est stable par utilisateur et par créneau de six heures (heure locale du navigateur), avec des thèmes saisonniers, horaires, genres déjà visionnés, décennies, notes et une sélection générique. Les films déjà vus sont exclus tant qu'il reste des films non vus. Les permissions Jellyfin sont réappliquées à chaque requête. Le navigateur conserve un cache de session de deux minutes, revalide au rechargement et évite les requêtes en onglet masqué. Les thèmes insuffisamment représentés sont ignorés. Les cartes natives sont utilisées lorsque compatibles, sinon un carrousel de secours. La première version ne dépend pas de l'actualité externe ni de données météo. La rubrique est incluse automatiquement dans Top 10 2.1.0.0 ; les applications TV natives ne sont pas couvertes.
+
+## 2.1.1 — Discover native cards
+
+Discover accepts overflowPortraitCard as well as portraitCard and mixedPortraitCard from Jellyfin's native renderer. The fallback uses Jellyfin's standard card classes and portrait padding instead of fixed dimensions. Generic theme CSS controls card dimensions, corners and text. Native renderer discovery is retried when the home finishes loading. Browser CI checks generic width and border-radius overrides; third-party themes and every Jellyfin Web layout are not exhaustively tested. Top 10 numbered posters remain unchanged.

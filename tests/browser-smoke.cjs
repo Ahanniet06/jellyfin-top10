@@ -145,12 +145,23 @@ async function req(path, method='GET', body, token) {
       await route.fulfill({json:{Title:'Découverte de test',Items:items}});
     });
     await page.reload();
-    await page.locator('#local-discover-section .discover-card, #local-discover-section .portraitCard').first().waitFor({state:'visible',timeout:45000});
+    await page.locator('#local-discover-section .card[data-id]').first().waitFor({state:'visible',timeout:45000});
     assert(await page.evaluate(()=>document.getElementById('local-top10-section')?.nextElementSibling?.id==='local-discover-section'),'Discover immediately follows Top 10');
     assert.equal(await page.locator('#local-discover-section').count(),1);
     assert.equal(await page.locator('#local-discover-section h2').textContent(),'Découverte de test');
     await page.waitForFunction(()=>window.__localTop10Status?.stage==='rendered'&&Number.isFinite(window.__localTop10Status?.apiMs),{},{timeout:30000});
-    console.log('PASS: Discover row directly below Top 10');
+    // Assert the actual card DOM responds to generic Jellyfin CSS without Discover selectors.
+    const cardGeometry=await page.evaluate(()=>{
+      const row=document.getElementById('local-discover-section'),card=row.querySelector('.card[data-id]');
+      const nativeClass=card.classList.contains('overflowPortraitCard')?'overflowPortraitCard':card.classList.contains('portraitCard')?'portraitCard':'mixedPortraitCard';
+      const style=document.createElement('style');style.textContent='.itemsContainer .'+nativeClass+'{width:137px!important}.cardBox .cardScalable .cardPadder{padding-bottom:125%!important}.cardBox .cardImageContainer{border-radius:17px!important}';
+      document.head.append(style);
+      try{return {width:card.getBoundingClientRect().width,padder:!!card.querySelector('.cardBox .cardScalable .cardPadder'),image:!!card.querySelector('.cardImageContainer'),radius:getComputedStyle(card.querySelector('.cardImageContainer')).borderTopLeftRadius,legacy:!!row.querySelector('.discover-card,.discover-poster')};}finally{style.remove();}
+    });
+    assert.equal(cardGeometry.width,137,'Discover must inherit generic card width overrides');
+    assert(cardGeometry.padder&&cardGeometry.image&&!cardGeometry.legacy,'Discover must use Jellyfin card structure');
+    assert.equal(cardGeometry.radius,'17px','Discover must inherit generic image styling');
+    console.log('PASS: Discover row directly below Top 10 and responds to global native-card CSS',cardGeometry);
     let rankingRequests=0;
     const countRankingRequest=r=>{if(new URL(r.url()).pathname.endsWith('/Top10/Items'))rankingRequests++;};
     page.on('request',countRankingRequest);
