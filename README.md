@@ -54,3 +54,7 @@ One editorial row per user and local calendar day (midnight in the browser's tim
 ## 2.3 — Three daily Discover rows
 
 Up to three consecutive native-style rows, 16 movies each, with distinct titles and no duplicated film IDs across rows. The engine prefers different category families and avoids recent themes and films where possible. Same daily persistence, with migration from single-row history. Smaller libraries may produce fewer rows. All rows renew at local midnight; rendering preserves native margins and CSS classes.
+
+## 3.0 — Home section ordering
+
+The existing Home settings selectors include Top 10 and Discover 1–3. The native preference API stores the selected slots as custom preferences with safe None placeholders. The Web script renders the rows beside the matching native slots. Existing users keep the previous default placement until choosing a plugin section. Featured is not changed. Other clients without the injected Web script show the native None placeholders, not custom rows. Duplicate choices use the first configured slot. Choices are per user for the emby Web preference client.

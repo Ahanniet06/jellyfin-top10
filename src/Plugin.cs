@@ -31,6 +31,7 @@ public sealed class Registrator : IPluginServiceRegistrator
     {
         services.AddSingleton<RankingStore>();
         services.AddSingleton<DiscoverHistory>();
+        services.Configure<Microsoft.AspNetCore.Mvc.MvcOptions>(o=>o.Filters.Add(new HomeLayoutFilter()));
         services.AddSingleton<PopularityService>();
         services.AddHostedService<PopularityService>(sp => sp.GetRequiredService<PopularityService>());
         services.AddHostedService<PlaybackTracker>();

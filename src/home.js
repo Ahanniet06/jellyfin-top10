@@ -3,7 +3,7 @@
   const KEY = '__localTop10v1';
   if (window[KEY]) return;
   window[KEY] = true;
-  const diagnostics = window.__localTop10Status = { stage: 'script-loaded', version: '2.3.0.0' };
+  const diagnostics = window.__localTop10Status = { stage: 'script-loaded', version: '3.0.0.0' };
   const SECTION = 'local-top10-section', TTL = 60 * 1000, STORAGE = 'jellyfin-top10-v2', DISK_TTL = 2 * TTL;
   const css = `
     #${SECTION} { color: inherit; }
@@ -83,7 +83,7 @@
       const session=api.accessToken();
       if(session) {
         const url=ctx.endpoint;
-        const response=await fetch(url,{headers:{Authorization:'MediaBrowser Client="Top10", Device="Browser", DeviceId="Top10-Web", Version="2.3.0", Token='+JSON.stringify(session)},cache:'no-store',redirect:'error'});
+        const response=await fetch(url,{headers:{Authorization:'MediaBrowser Client="Top10", Device="Browser", DeviceId="Top10-Web", Version="3.0.0", Token='+JSON.stringify(session)},cache:'no-store',redirect:'error'});
         if(!response.ok) {const error=new Error('HTTP '+response.status);error.status=response.status;throw error;}
         return response.json();
       }
@@ -164,15 +164,79 @@
     track.getItemsHtml=()=>html;
     return row;
   }
+
+  const layoutChoices=[['uniflix-top10','Top 10'],['uniflix-discover1','Discover 1'],['uniflix-discover2','Discover 2'],['uniflix-discover3','Discover 3']];
+  const layoutValues=new Set(layoutChoices.map(x=>x[0]));
+  let layoutKey='',layout=null,layoutPending=null,layoutNext=0,layoutWasSettings=false;
+  const layoutDraft=new WeakSet();
+  function layoutSlot(value){return layout?.enabled?layout.slots.indexOf(value):-1;}
+  function layoutAllowed(value){return !!layout&&(!layout.enabled||layoutSlot(value)>=0);}
+  function layoutPlace(target,row,value){
+    if(!layout?.enabled)return false;
+    const i=layoutSlot(value);
+    if(i<0){row.remove();return true;}
+    const anchor=Array.from(target.children).find(n=>n.classList.contains('section'+i));
+    if(!anchor||anchor.childElementCount){row.remove();return true;}
+    if(anchor.nextElementSibling!==row)anchor.after(row);
+    return true;
+  }
+  function layoutForm(){
+    const first=Array.from(document.querySelectorAll('#selectHomeSection1')).find(n=>!n.closest('.hide,[hidden],[aria-hidden="true"]')&&n.getClientRects().length);
+    return first?.closest('form')||null;
+  }
+  function layoutSettings(form){
+    if(!form||!layout)return;
+    for(let i=0;i<10;i++){
+      const select=form.querySelector('#selectHomeSection'+(i+1));if(!select)continue;
+      for(const [value,name] of layoutChoices)if(!Array.from(select.options).some(o=>o.value===value)){
+        const opt=el('option','',name);opt.value=value;select.append(opt);
+      }
+      const none=Array.from(select.options).find(o=>o.value==='none'||(i>=7&&o.value===''));
+      if(!Array.from(select.options).some(o=>o.value==='uniflix-clear')){
+        const opt=el('option','',none?.textContent||'Aucun');opt.value='uniflix-clear';opt.hidden=true;select.append(opt);
+      }
+      if(!layoutDraft.has(select)&&layoutValues.has(layout.slots[i])&&select.value!==layout.slots[i])select.value=layout.slots[i];
+    }
+  }
+  document.addEventListener('change',e=>{
+    const s=e.target;if(!(s instanceof HTMLSelectElement)||!/^selectHomeSection(?:[1-9]|10)$/.test(s.id))return;
+    if(!s.closest('form')?.querySelector('#selectHomeSection1'))return;
+    layoutDraft.add(s);
+    const i=Number(s.id.slice('selectHomeSection'.length))-1;
+    if((s.value==='none'||(s.value===''&&i>=7))&&layoutValues.has(layout?.slots[i]))s.value='uniflix-clear';
+  },true);
+  document.addEventListener('submit',e=>{if(e.target?.querySelector?.('#selectHomeSection1'))layoutNext=0;},true);
+  async function layoutTick(){
+    const ctx=getContext(),form=layoutForm();
+    if((ctx?.key||'')!==layoutKey){layoutKey=ctx?.key||'';layout=null;layoutNext=0;layoutPending=null;}
+    if(!ctx?.session||!ctx.user)return;
+    if(!!form!==layoutWasSettings){layoutWasSettings=!!form;layoutNext=0;}
+    layoutSettings(form);
+    if(layoutPending||Date.now()<layoutNext||document.hidden)return;
+    const marker={};layoutPending=marker;const key=ctx.key;
+    try{
+      const url=new URL(ctx.api.getUrl('DisplayPreferences/usersettings',{userId:ctx.user,client:'emby'}),location.href);
+      if(url.origin!==ctx.endpoint.origin||url.pathname!==ctx.endpoint.pathname.replace('/Top10/Items','/DisplayPreferences/usersettings'))throw new Error('Invalid preferences address');
+      const response=await fetch(url,{headers:{Authorization:'MediaBrowser Client="Uniflix Layout", Device="Browser", DeviceId="Top10-Web", Version="3.0.0", Token='+JSON.stringify(ctx.session)},cache:'no-store',redirect:'error'});
+      if(!response.ok)throw new Error('Preferences HTTP '+response.status);
+      const value=await response.json();if(layoutKey!==key||getContext()?.key!==key)return;
+      const prefs=value.CustomPrefs||{};
+      layout={enabled:prefs['uniflix-layout']==='1',slots:Array.from({length:10},(_,i)=>prefs['homesection'+i]==='none'&&layoutValues.has(prefs['uniflix-section-'+i])?prefs['uniflix-section-'+i]:null)};
+      layoutNext=Date.now()+(form?3000:15000);layoutSettings(layoutForm());schedule();
+    }catch{if(layoutKey===key){layoutNext=Date.now()+5000;}}
+    finally{if(layoutPending===marker)layoutPending=null;}
+  }
+
   // Ignore both injected sections when choosing an anchor. The first native
   // section is stable even if Featured arrives later or its image finishes loading.
   function placeRow(target,row){
+    if(layoutPlace(target,row,'uniflix-top10'))return;
     const first=Array.from(target.children).find(x=>x.id!==SECTION&&!x.hasAttribute('data-discover-row')&&x.id!=='jellyfin-featured-banner'&&x.classList.contains('verticalSection'));
     if(first){if(first.nextElementSibling!==row)first.after(row);}
     else if(row.parentElement!==target)target.append(row);
   }
   function render(target,ctx,items,title='Top 10',empty='Aucun film classé.'){
-    if(!target.isConnected || container()!==target || getContext()?.key!==ctx.key)return;
+    if(!target.isConnected || container()!==target || getContext()?.key!==ctx.key||!layoutAllowed('uniflix-top10'))return;
     const old=document.getElementById(SECTION);
     if(old?.parentElement===target)placeRow(target,old);
     const baseSignature=JSON.stringify([title,empty,items.map(x=>[x.Id,x.Name,x.ImageTags?.Primary,x.UserData?.Played,x.UserData?.IsFavorite,x.UserData?.PlaybackPositionTicks])]);
@@ -206,6 +270,7 @@
     // Native menus can temporarily hide the home tree with aria-hidden. Keep the existing row mounted until the actual route changes.
     if(!target&&!isHomeRoute())document.getElementById(SECTION)?.remove();
     if(!ctx){diagnostics.stage='waiting-for-api-client';return;}
+    if(!layout)return;
     if(target){
       const existing=document.getElementById(SECTION);
       if(existing?.parentElement===target)placeRow(target,existing);
@@ -214,6 +279,7 @@
       if(!hydration){const g=generation;hydration=restore(ctx,g).finally(()=>{if(g===generation){hydration=null;schedule();}});}
       return;
     }
+    if(!layoutAllowed('uniflix-top10')){document.getElementById(SECTION)?.remove();return;}
     const age=cache?Date.now()-cache.time:Infinity;
     const fresh=age<TTL;
     if(target&&cache&&age<DISK_TTL){
@@ -261,7 +327,9 @@
   const discId=i=>i===0?DISC:DISC+'-'+(i+1);
   function discRemove(){document.querySelectorAll('[data-discover-row]').forEach(n=>n.remove());}
   function discMark(row,i){row.id=discId(i);row.dataset.discoverRow=String(i);return row;}
+  const discValue=i=>'uniflix-discover'+(i+1);
   function discPlace(target,row,i=0){
+    if(layoutPlace(target,row,discValue(i)))return true;
     const anchor=target.querySelector('#'+(i===0?SECTION:discId(i-1)));
     if(!anchor||anchor.parentElement!==target)return false;
     if(anchor.nextElementSibling!==row)anchor.after(row);
@@ -348,8 +416,9 @@
     return null;
   }
   function discRenderOne(target,ctx,selection,i){
-    if(!target||container()!==target||getContext()?.key!==ctx.key||!target.querySelector('#'+SECTION))return;
+    if(!target||container()!==target||getContext()?.key!==ctx.key||(!layout?.enabled&&!target.querySelector('#'+SECTION)))return;
     const old=document.getElementById(discId(i));
+    if(!layoutAllowed(discValue(i))){old?.remove();return;}
     if(!selection.items.length){old?.remove();return;}
     const signature=JSON.stringify([selection.title,selection.items.map(x=>[x.Id,x.Name,x.ImageTags?.Primary])]);
     if(old?.dataset.signature===signature&&old.parentElement===target&&old.dataset.renderer==='native'){discPlace(target,old,i);discStatus.stage='rendered';return;}
@@ -363,7 +432,7 @@
     if(native){const track=row.querySelector('.itemsContainer');Promise.resolve().then(()=>track.refreshItems()).then(()=>{if(row.isConnected)row.querySelector('[is="emby-scroller"]')?.scroller?.reload();}).catch(()=>{if(!row.isConnected)return;const fallback=discMark(discFallback(target,selection.items,ctx,selection.title),i);fallback.dataset.signature=signature;fallback.dataset.nativeRetry=String(Date.now()+3000);row.replaceWith(fallback);});}
   }
   function discRender(target,ctx,selection){
-    if(!target||container()!==target||getContext()?.key!==ctx.key||!target.querySelector('#'+SECTION))return;
+    if(!target||container()!==target||getContext()?.key!==ctx.key||!layout||(!layout.enabled&&!target.querySelector('#'+SECTION)))return;
     const rows=selection.rows.filter(r=>r.items.length);
     rows.forEach((r,i)=>discRenderOne(target,ctx,r,i));
     target.querySelectorAll('[data-discover-row]').forEach(n=>{if(Number(n.dataset.discoverRow)>=rows.length)n.remove();});
@@ -377,7 +446,8 @@
     const ctx=getContext(),target=container(),key=ctx?.key||'';
     if(key!==discKey){if(discKey)discClear();discKey=key;discCache=null;discPending=null;discRetry=0;discRestored=false;discRevalidate=false;discRemove();}
     if(!isHomeRoute())discRemove();
-    if(!ctx?.session||!hydrated)return;
+    if(!ctx?.session||!hydrated||!layout)return;
+    if(layout.enabled&&!layout.slots.some(v=>v?.startsWith('uniflix-discover'))){discRemove();return;}
     const clock=new Date(),offset=-clock.getTimezoneOffset();
     const day=[clock.getFullYear(),String(clock.getMonth()+1).padStart(2,'0'),String(clock.getDate()).padStart(2,'0')].join('-');
     if(!discRestored){discRestored=true;try{const saved=JSON.parse(sessionStorage.getItem(DISC_STORE)||'null');
@@ -388,11 +458,11 @@
     const fresh=discCache&&Date.now()-discCache.time<DISC_TTL&&discCache.offset===offset&&discCache.day===day;
     if(fresh&&!discRevalidate)return;
     if(document.hidden||/login|selectserver|startup/i.test(location.hash.split('?')[0])||discPending||Date.now()<discRetry)return;
-    if(target&&!discCache&&!document.getElementById(DISC)&&target.querySelector('#'+SECTION)){for(let i=0;i<3;i++){const loading=discMark(discFallback(target,[],ctx,'À découvrir',true),i);discPlace(target,loading,i);}}
+    if(target&&!discCache&&!document.getElementById(DISC)&&(layout.enabled||target.querySelector('#'+SECTION))){for(let i=0;i<3;i++){if(!layoutAllowed(discValue(i)))continue;const loading=discMark(discFallback(target,[],ctx,'À découvrir',true),i);discPlace(target,loading,i);}}
     const marker={};discPending=marker;discRevalidate=false;
     try{
       const url=new URL(ctx.endpoint);url.pathname=url.pathname.replace(/\/Items$/,'/Discover');url.searchParams.set('offsetMinutes',String(offset));
-      const response=await fetch(url,{headers:{Authorization:'MediaBrowser Client="Discover", Device="Browser", DeviceId="Top10-Web", Version="2.3.0", Token='+JSON.stringify(ctx.session)},cache:'no-store',redirect:'error'});
+      const response=await fetch(url,{headers:{Authorization:'MediaBrowser Client="Discover", Device="Browser", DeviceId="Top10-Web", Version="3.0.0", Token='+JSON.stringify(ctx.session)},cache:'no-store',redirect:'error'});
       if(key!==discKey||getContext()?.key!==key)return;
       if(!response.ok){const err=new Error('HTTP '+response.status);err.status=response.status;throw err;}
       const value=await response.json();if(key!==discKey||getContext()?.key!==key)return;
@@ -405,7 +475,7 @@
   }
 
   // Coalesce mutations without resetting the timer: a busy native home cannot starve this callback.
-  function schedule(){if(scheduled)return;scheduled=true;setTimeout(()=>{scheduled=false;tick();discTick().catch(()=>{});},16);}
+  function schedule(){if(scheduled)return;scheduled=true;setTimeout(()=>{scheduled=false;layoutTick().catch(()=>{});tick();discTick().catch(()=>{});},16);}
   new MutationObserver(schedule).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['class','hidden','aria-hidden']});
   window.addEventListener('hashchange',schedule);
   window.addEventListener('top10-settings-saved',()=>{invalidate();schedule();});
