@@ -8,6 +8,14 @@
     "category": "General",
     "versions": [
       {
+        "version": "2.1.1.0",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://github.com/Ahanniet06/jellyfin-top10/releases/download/v2.1.1.0/Jellyfin.Plugin.Top10_2.1.1.0.zip",
+        "checksum": "096fd31f181ab821eefb304be10f3b47",
+        "timestamp": "2026-12-13T15:52:22Z",
+        "changelog": "Discover uses Jellyfin portrait/overflow portrait cards and global theme styles; no custom poster dimensions."
+      },
+      {
         "version": "2.1.0.0",
         "targetAbi": "12.4.0.0",
         "sourceUrl": "https://github.com/Ahanniet06/jellyfin-top10/releases/download/v2.1.0.0/Jellyfin.Plugin.Top10_2.1.0.0.zip",
