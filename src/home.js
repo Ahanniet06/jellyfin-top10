@@ -3,7 +3,7 @@
   const KEY = '__localTop10v1';
   if (window[KEY]) return;
   window[KEY] = true;
-  const diagnostics = window.__localTop10Status = { stage: 'script-loaded', version: '3.1.0.0' };
+  const diagnostics = window.__localTop10Status = { stage: 'script-loaded', version: '3.1.1.0' };
   const SECTION = 'local-top10-section', TTL = 60 * 1000, STORAGE = 'jellyfin-top10-v2', DISK_TTL = 2 * TTL;
   const css = `
     #${SECTION} { color: inherit; }
@@ -12,7 +12,21 @@
     #${SECTION} .lt10-native-card { position:relative; flex:none; width:clamp(175px,20vw,265px); container-type:inline-size; }
     #${SECTION} .lt10-native-card .cardBox { position:relative; z-index:2; width:56%; margin-inline-start:auto; }
     #${SECTION} .lt10-native-card .lt10-rank { bottom: .1em; }
-    #${SECTION} .lt10-native-card .cardText { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    /* Keep scrolling on the carousel, not inside the film title. Preserve native card widths. */
+    #${SECTION} .lt10-native-card .cardText,
+    [data-discover-row] .cardText {
+      min-width:0; max-width:100%; box-sizing:border-box;
+      white-space:normal !important; overflow-wrap:anywhere; word-break:normal;
+      overflow:visible !important; text-overflow:clip !important;
+    }
+    #${SECTION} .lt10-native-card .cardText > .textActionButton,
+    [data-discover-row] .cardText > .textActionButton {
+      display:block; min-width:0; max-width:100%; box-sizing:border-box;
+      white-space:normal !important; overflow-wrap:anywhere;
+      overflow:visible !important; text-overflow:clip !important;
+      animation:none !important; transform:none !important;
+    }
+    #${SECTION} .lt10-name { max-width:100%; box-sizing:border-box; white-space:normal; overflow-wrap:anywhere; }
     #${SECTION} .lt10-native-card:focus-within { z-index:3; }
     #${SECTION} .lt10-head { display:flex; align-items:center; justify-content:space-between; padding:0 3.3%; gap:1em; }
     #${SECTION} .lt10-head h2 { margin:0; }
@@ -84,7 +98,7 @@
       const session=api.accessToken();
       if(session) {
         const url=ctx.endpoint;
-        const response=await fetch(url,{headers:{Authorization:'MediaBrowser Client="Top10", Device="Browser", DeviceId="Top10-Web", Version="3.1.0", Token='+JSON.stringify(session)},cache:'no-store',redirect:'error'});
+        const response=await fetch(url,{headers:{Authorization:'MediaBrowser Client="Top10", Device="Browser", DeviceId="Top10-Web", Version="3.1.1", Token='+JSON.stringify(session)},cache:'no-store',redirect:'error'});
         if(!response.ok) {const error=new Error('HTTP '+response.status);error.status=response.status;throw error;}
         return response.json();
       }
@@ -229,7 +243,7 @@
     try{
       const url=new URL(ctx.endpoint.href);url.pathname=url.pathname.replace('/Top10/Items','/DisplayPreferences/usersettings');url.search='';url.searchParams.set('userId',ctx.user);url.searchParams.set('client','emby');
       if(url.origin!==ctx.endpoint.origin||url.pathname!==ctx.endpoint.pathname.replace('/Top10/Items','/DisplayPreferences/usersettings'))throw new Error('Invalid preferences address');
-      const response=await fetch(url,{headers:{Authorization:'MediaBrowser Client="Uniflix Layout", Device="Browser", DeviceId="Top10-Web", Version="3.1.0", Token='+JSON.stringify(ctx.session)},cache:'no-store',redirect:'error'});
+      const response=await fetch(url,{headers:{Authorization:'MediaBrowser Client="Uniflix Layout", Device="Browser", DeviceId="Top10-Web", Version="3.1.1", Token='+JSON.stringify(ctx.session)},cache:'no-store',redirect:'error'});
       if(!response.ok)throw new Error('Preferences HTTP '+response.status);
       const value=await response.json();if(layoutKey!==key||getContext()?.key!==key)return;
       const prefs=value.CustomPrefs||{};
@@ -476,7 +490,7 @@
     const marker={};discPending=marker;discRevalidate=false;
     try{
       const url=new URL(ctx.endpoint);url.pathname=url.pathname.replace(/\/Items$/,'/Discover');url.searchParams.set('offsetMinutes',String(offset));
-      const response=await fetch(url,{headers:{Authorization:'MediaBrowser Client="Discover", Device="Browser", DeviceId="Top10-Web", Version="3.1.0", Token='+JSON.stringify(ctx.session)},cache:'no-store',redirect:'error'});
+      const response=await fetch(url,{headers:{Authorization:'MediaBrowser Client="Discover", Device="Browser", DeviceId="Top10-Web", Version="3.1.1", Token='+JSON.stringify(ctx.session)},cache:'no-store',redirect:'error'});
       if(key!==discKey||getContext()?.key!==key)return;
       if(!response.ok){const err=new Error('HTTP '+response.status);err.status=response.status;throw err;}
       const value=await response.json();if(key!==discKey||getContext()?.key!==key)return;

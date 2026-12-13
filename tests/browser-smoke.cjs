@@ -177,6 +177,22 @@ async function req(path, method='GET', body, token) {
     assert(cardGeometry.padder&&cardGeometry.image&&!cardGeometry.legacy,'Discover must use Jellyfin card structure');
     assert.equal(cardGeometry.radius,'17px','Discover must inherit generic image styling');
     console.log('PASS: Discover row directly below Top 10 and responds to global native-card CSS',cardGeometry);
+    const titleWrap=await page.evaluate(()=>{
+      const card=document.querySelector('[data-discover-row] .card[data-id]');
+      const text=card.querySelector('.cardText-first');
+      const link=text.querySelector('.textActionButton')||text;
+      const previous=link.textContent;
+      link.textContent='Un titre de film particulièrement long qui doit rester lisible sans défilement horizontal';
+      try{
+        const style=getComputedStyle(text),inner=getComputedStyle(link);
+        return {whiteSpace:style.whiteSpace,innerWhiteSpace:inner.whiteSpace,overflow:style.overflowX,innerOverflow:inner.overflowX,width:text.clientWidth,scrollWidth:text.scrollWidth,height:text.clientHeight,lineHeight:parseFloat(style.lineHeight)||parseFloat(style.fontSize)*1.2};
+      }finally{link.textContent=previous;}
+    });
+    assert(titleWrap.whiteSpace==='normal'&&titleWrap.innerWhiteSpace==='normal','Titles must wrap instead of scrolling');
+    assert(titleWrap.overflow==='visible'&&titleWrap.innerOverflow==='visible','Film title must not be a scroll container');
+    assert(titleWrap.scrollWidth<=titleWrap.width+2&&titleWrap.height>titleWrap.lineHeight*1.5,'Long titles must wrap within the card');
+    console.log('PASS: long title wraps without horizontal overflow',titleWrap);
+
     const prefPath='/DisplayPreferences/usersettings?client=emby&userId='+encodeURIComponent(login.User.Id);
     const prefs=await req(prefPath,'GET',undefined,login.AccessToken);
     Object.assign(prefs.CustomPrefs,{homesection0:'smalllibrarytiles',homesection1:'uniflix-discover2',homesection2:'resume',homesection3:'uniflix-top10',homesection4:'uniflix-discover1',homesection5:'uniflix-discover3'});

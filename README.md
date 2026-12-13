@@ -62,3 +62,7 @@ The existing Home settings selectors include Top 10 and Discover 1–3. The nati
 ## 3.1 — Server default home order
 
 Admin Top 10 settings include ten default slots and an explicit, confirmed Apply to all button. Default users inherit changes; personalized accounts keep their order until a global reset. A persisted layout revision invalidates older custom orders on their next preference read; outdated preference writes cannot restore a previous revision. Users can personalize again after refreshing. Featured remains independent. Open clients should reload after an admin reset. Native clients without the injected Web script show only native sections.
+
+## 3.1.1 — Readable card titles
+
+Long film titles wrap within Top 10 native cards and Discover cards instead of scrolling or clipping. Carousel scrolling and native card widths stay unchanged. Admin controls also wrap long labels on narrow screens.
