@@ -3,7 +3,7 @@
   const KEY = '__localTop10v1';
   if (window[KEY]) return;
   window[KEY] = true;
-  const diagnostics = window.__localTop10Status = { stage: 'script-loaded', version: '2.0.0.0' };
+  const diagnostics = window.__localTop10Status = { stage: 'script-loaded', version: '2.0.1.0' };
   const SECTION = 'local-top10-section', TTL = 60 * 1000, STORAGE = 'jellyfin-top10-v2', DISK_TTL = 2 * TTL;
   const css = `
     #${SECTION} { color: inherit; }
@@ -15,6 +15,7 @@
     #${SECTION} .lt10-native-card:focus-within { z-index:3; }
     #${SECTION} .lt10-head { display:flex; align-items:center; justify-content:space-between; padding:0 3.3%; gap:1em; }
     #${SECTION} .lt10-head h2 { margin:0; }
+    #${SECTION} .lt10-loading-card {background:var(--card-background-color,#8882);border-radius:8px;pointer-events:none;}
     #${SECTION} .lt10-track { display:flex; gap:clamp(12px,1.3vw,24px); overflow-x:auto; overflow-y:hidden; padding:8px 3.3% 12px; scroll-snap-type:x proximity; scrollbar-width:none; -ms-overflow-style:none; }
     #${SECTION} .lt10-track::-webkit-scrollbar { display:none; width:0; height:0; }
     #${SECTION} .lt10-card { position:relative; flex:0 0 clamp(175px,20vw,265px); aspect-ratio:1.20; container-type:inline-size; scroll-snap-align:start; display:block; text-decoration:none; color:inherit; border-radius:5px; }
@@ -82,7 +83,7 @@
       const session=api.accessToken();
       if(session) {
         const url=ctx.endpoint;
-        const response=await fetch(url,{headers:{Authorization:'MediaBrowser Client="Top10", Device="Browser", DeviceId="Top10-Web", Version="2.0.0", Token='+JSON.stringify(session)},cache:'no-store',redirect:'error'});
+        const response=await fetch(url,{headers:{Authorization:'MediaBrowser Client="Top10", Device="Browser", DeviceId="Top10-Web", Version="2.0.1", Token='+JSON.stringify(session)},cache:'no-store',redirect:'error'});
         if(!response.ok) {const error=new Error('HTTP '+response.status);error.status=response.status;throw error;}
         return response.json();
       }
@@ -163,10 +164,17 @@
     track.getItemsHtml=()=>html;
     return row;
   }
+  // Ignore both injected sections when choosing an anchor. The first native
+  // section is stable even if Featured arrives later or its image finishes loading.
+  function placeRow(target,row){
+    const first=Array.from(target.children).find(x=>x.id!==SECTION&&x.id!=='jellyfin-featured-banner'&&x.classList.contains('verticalSection'));
+    if(first){if(first.nextElementSibling!==row)first.after(row);}
+    else if(row.parentElement!==target)target.append(row);
+  }
   function render(target,ctx,items,title='Top 10',empty='Aucun film classé.'){
     if(!target.isConnected || container()!==target || getContext()?.key!==ctx.key)return;
     const old=document.getElementById(SECTION);
-    
+    if(old?.parentElement===target)placeRow(target,old);
     const baseSignature=JSON.stringify([title,empty,items.map(x=>[x.Id,x.Name,x.ImageTags?.Primary,x.UserData?.Played,x.UserData?.IsFavorite,x.UserData?.PlaybackPositionTicks])]);
     if(old?.parentElement===target&&old.dataset.owner===ctx.key&&old.dataset.signature===baseSignature&&old.dataset.renderer==='native')return;
     // Avoid repeatedly building cards if no suitable native section is ready yet.
@@ -178,10 +186,9 @@
     row.dataset.signature=baseSignature;row.dataset.renderer=native?'native':'fallback';row.dataset.nativeAttempt=String(!!available);
     const oldTrack=old?.querySelector('.lt10-track');
     const scroll=oldTrack?.scrollLeft||0;
-    old?.remove();
-    // As a separate row between the first native section and the rest, without changing native content.
-    const first=Array.from(target.children).find(x=>x.classList.contains('verticalSection') && x.getClientRects().length && x.children.length);
-    if(first)first.after(row);else target.prepend(row);
+    // Replace at the existing position rather than removing and rediscovering it.
+    if(old?.parentElement===target)old.replaceWith(row);else{old?.remove();placeRow(target,row);}
+    placeRow(target,row);
     diagnostics.renderer=row.dataset.renderer;
     if(native){
       const track=row.querySelector('.itemsContainer');
@@ -199,6 +206,10 @@
     // Native menus can temporarily hide the home tree with aria-hidden. Keep the existing row mounted until the actual route changes.
     if(!target&&!isHomeRoute())document.getElementById(SECTION)?.remove();
     if(!ctx){diagnostics.stage='waiting-for-api-client';return;}
+    if(target){
+      const existing=document.getElementById(SECTION);
+      if(existing?.parentElement===target)placeRow(target,existing);
+    }
     if(!hydrated){
       if(!hydration){const g=generation;hydration=restore(ctx,g).finally(()=>{if(g===generation){hydration=null;schedule();}});}
       return;
@@ -215,7 +226,11 @@
     if(document.hidden||/login|selectserver|startup/i.test(location.hash.split('?')[0]))return;
     if(target&&!document.getElementById(SECTION)){
       const loading=makeRow([],ctx,'Top 10','Chargement du classement…');
-      loading.dataset.signature='loading';target.prepend(loading);
+      loading.dataset.signature='loading';loading.setAttribute('aria-busy','true');
+      const track=loading.querySelector('.lt10-track');
+      for(let i=0;i<5;i++){const skeleton=el('div','lt10-card lt10-loading-card');skeleton.setAttribute('aria-hidden','true');track.append(skeleton);}
+      loading.querySelector('p')?.remove();
+      placeRow(target,loading);
     }
     if(pending||Date.now()<retryAt)return;
     const g=generation,marker={};pending=marker;revalidate=false;if(!cache)diagnostics.stage='requesting-ranking';

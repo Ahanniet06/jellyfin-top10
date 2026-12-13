@@ -119,6 +119,23 @@ async function req(path, method='GET', body, token) {
     await page.locator('#local-top10-section').waitFor({state:'visible',timeout:5000});
     assert(await page.evaluate(()=>window.__top10OverlayRow===document.getElementById('local-top10-section')),'Overlay dismissal must retain the same ranking row');
     console.log('PASS: temporarily hidden home retains ranking across overlay');
+    // Simulate Featured arriving before native home sections, including after reload.
+    const ordered=()=>page.evaluate(()=>{
+      const row=document.getElementById('local-top10-section'),host=row?.parentElement;
+      const native=host&&Array.from(host.children).find(x=>x.id!=='local-top10-section'&&x.id!=='jellyfin-featured-banner'&&x.classList.contains('verticalSection'));
+      return !!native&&native.nextElementSibling===row;
+    });
+    assert(await ordered(),'Top 10 must follow the first native section');
+    await page.evaluate(()=>{
+      const row=document.getElementById('local-top10-section');
+      const hero=document.createElement('section');hero.id='jellyfin-featured-banner';hero.className='verticalSection';hero.textContent='Synthetic Featured';
+      row.parentElement.prepend(hero);
+    });
+    await page.waitForTimeout(300);
+    assert(await ordered(),'Featured insertion must not change the Top 10 anchor');
+    await page.evaluate(()=>document.getElementById('jellyfin-featured-banner').remove());
+    assert(await ordered(),'Removing Featured must not change the Top 10 anchor');
+    console.log('PASS: stable section order with late Featured insertion');
     let rankingRequests=0;
     const countRankingRequest=r=>{if(new URL(r.url()).pathname.endsWith('/Top10/Items'))rankingRequests++;};
     page.on('request',countRankingRequest);

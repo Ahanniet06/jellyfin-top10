@@ -30,3 +30,7 @@ L'injection est faite en mémoire sur la réponse HTML, sans modifier `index.htm
 ## État de validation
 
 Le workflow doit réussir avant qu'une URL d'installation soit utilisable. `manifest.json` garde la dernière version publiée tant que la nouvelle version n'a pas passé les tests. La version 1.0.0.0 destinée à Jellyfin 10.11.11 reste dans les releases mais ne doit pas être installée sur Jellyfin 12.4. En cas d'échec, consulter les logs GitHub Actions.
+
+## 2.0.1 — stable section placement
+
+The ranking is inserted after the first native home section, excluding Featured and Top 10 itself. Updates replace the existing row in place, and the cold-load skeleton uses the same card footprint. The browser test inserts and removes a synthetic Featured banner to check ordering. An empty ranking may still shrink after loading; the real simultaneous plugins and third-party themes require further validation.
