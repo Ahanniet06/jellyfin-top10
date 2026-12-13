@@ -112,7 +112,8 @@
     const row=el('section','verticalSection'); row.id=SECTION; row.dataset.owner=ctx.key;
     const head=el('div','lt10-head sectionTitleContainer sectionTitleContainer-cards padded-left'); head.append(el('h2','sectionTitle sectionTitle-cards', title));
     const controls=el('div','lt10-controls');
-    const track=el('div','lt10-track itemsContainer focuscontainer-x'); track.setAttribute('role','list');
+    // Do not advertise a native lifecycle on the fallback: Jellyfin calls pause() on every .itemsContainer.
+    const track=el('div','lt10-track focuscontainer-x'); track.setAttribute('role','list');
     for(const [direction,label,arrow] of [[-1,'Précédent','‹'],[1,'Suivant','›']]) {
       const button=el('button','paper-icon-button-light emby-scrollbuttons-button');button.append(el('span','material-icons',direction<0?'chevron_left':'chevron_right')); button.type='button';button.setAttribute('aria-label',label);
       button.addEventListener('click',()=>track.scrollBy({left:direction*track.clientWidth*.8,behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'})); controls.append(button);
@@ -157,7 +158,7 @@
     row.querySelector('h2').textContent=title;
     const track=row.querySelector('.itemsContainer');
     // Native refreshItems invokes Jellyfin imageLoader and wires native item actions.
-    if(typeof track.refreshItems!=='function')return null;
+    if(typeof track.refreshItems!=='function'||typeof track.pause!=='function'||typeof track.resume!=='function')return null;
     track.fetchData=()=>Promise.resolve(items);
     track.getItemsHtml=()=>html;
     return row;
