@@ -25,7 +25,7 @@ public sealed class Top10Controller(RankingStore store, PopularityService popula
             Recursive = true, IncludeItemTypes = new[]{ BaseItemKind.Movie },
             CollapseBoxSetItems = false, GroupByPresentationUniqueKey = false, DtoOptions = options
         }).Items.Where(i=>i.IsVisible(user)).DistinctBy(i=>i.Id).ToDictionary(i=>i.Id);
-        var snap=popularity.Snapshot;
+        var snap=popularity.GetSnapshot(cfg.Source);
         BaseItem[] selected;
         if(cfg.Source=="Local") selected=store.GetRanked().Where(allowed.ContainsKey).Take(cfg.Limit).Select(i=>allowed[i]).ToArray();
         else selected=snap==null?Array.Empty<BaseItem>():allowed.Values
@@ -34,25 +34,42 @@ public sealed class Top10Controller(RankingStore store, PopularityService popula
             .OrderByDescending(x=>snap.Scores[x.Tmdb]).ThenBy(x=>x.Tmdb).ThenBy(x=>x.Item.Id)
             .DistinctBy(x=>x.Tmdb).Take(cfg.Limit).Select(x=>x.Item).ToArray();
         return Ok(new {Items=dto.GetBaseItemDtos(selected,options,user),Title=cfg.Heading,
-            EmptyMessage=cfg.Source=="Local"?"Le classement se remplira après les premiers visionnages.":snap==null?"Le classement TMDB sera disponible après la première actualisation.":"Aucun film disponible avec un identifiant TMDB correspondant."});
+            EmptyMessage=cfg.Source=="Local"?"Le classement se remplira après les premiers visionnages.":snap==null?(TrendingCore.IsTrending(cfg.Source)&&!popularity.HasToken?"Les tendances TMDB nécessitent une configuration administrateur.":"Le classement TMDB sera disponible après la première actualisation."):"Aucun film de votre médiathèque dans ce classement."});
     }
     [Authorize(Policy = Policies.RequiresElevation)]
     [HttpGet("Settings")]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-    public IActionResult Settings() => Ok(PluginConfiguration.Current);
+    public IActionResult Settings() => Ok(SettingsView());
+    private object SettingsView(){var c=PluginConfiguration.Current;return new {c.Source,c.MovieCount,c.Title,c.AutoRefresh,c.RefreshHourUtc,HasTmdbToken=popularity.HasToken};}
+    public sealed class SettingsInput {
+        public string Source {get;set;}="TMDB";
+        public int MovieCount {get;set;}=10;
+        public string? Title {get;set;}
+        public bool AutoRefresh {get;set;}=true;
+        public int RefreshHourUtc {get;set;}=9;
+        public string? TmdbToken {get;set;}
+        public bool ClearTmdbToken {get;set;}
+    }
 
     [Authorize(Policy = Policies.RequiresElevation)]
     [HttpPost("Settings")]
-    public IActionResult SaveSettings([FromBody] PluginConfiguration config)
+    public IActionResult SaveSettings([FromBody] SettingsInput config)
     {
         if (config.MovieCount < 5 || config.MovieCount > 50 || config.RefreshHourUtc < 8 || config.RefreshHourUtc > 23 ||
-            (config.Source != "TMDB" && config.Source != "Local") || (config.Title?.Length ?? 0) > 120)
+            (config.Source != "TMDB" && config.Source != "Local" && !TrendingCore.IsTrending(config.Source)) || (config.Title?.Length ?? 0) > 120)
             return BadRequest("Invalid Top10 settings");
         var plugin = Plugin.Instance;
         if (plugin is null) return StatusCode(503);
-        config.Title = config.Title?.Trim() ?? "";
-        plugin.UpdateConfiguration(config);
-        return Ok(plugin.Configuration);
+        var newToken=config.TmdbToken?.Trim();
+        if(newToken is {Length:>4096} || (newToken is {Length:>0} && newToken.Any(c=>!(char.IsAsciiLetterOrDigit(c)||c=='.'||c=='_'||c=='-'||c=='='))))return BadRequest("Invalid TMDB read access token");
+        bool changed=config.ClearTmdbToken||!string.IsNullOrEmpty(newToken);
+        if(TrendingCore.IsTrending(config.Source)&&(config.ClearTmdbToken||(!popularity.HasToken&&string.IsNullOrEmpty(newToken))))return BadRequest("TMDB read access token required for trending");
+        if(config.ClearTmdbToken)popularity.SetToken("");
+        else if(!string.IsNullOrEmpty(newToken))popularity.SetToken(newToken);
+        var previous=plugin.Configuration.Source;
+        plugin.UpdateConfiguration(new PluginConfiguration {Source=config.Source,MovieCount=config.MovieCount,Title=config.Title?.Trim()??"",AutoRefresh=config.AutoRefresh,RefreshHourUtc=config.RefreshHourUtc});
+        if(config.Source!="Local"&&(changed||previous!=config.Source))popularity.QueueRefresh();
+        return Ok(SettingsView());
     }
 
     [Authorize(Policy = Policies.RequiresElevation)]
@@ -61,7 +78,7 @@ public sealed class Top10Controller(RankingStore store, PopularityService popula
     public IActionResult Status() => Ok(popularity.Status());
     [Authorize(Policy = Policies.RequiresElevation)]
     [HttpPost("Refresh")]
-    public IActionResult Refresh() { popularity.QueueRefresh(); return Accepted(popularity.Status()); }
+    public IActionResult Refresh() { var source=PluginConfiguration.Current.Source; if(source=="Local"||TrendingCore.IsTrending(source)&&!popularity.HasToken)return BadRequest("External ranking not configured"); popularity.QueueRefresh(); return Accepted(popularity.Status()); }
     [AllowAnonymous]
     [HttpGet("HomeScript")]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]

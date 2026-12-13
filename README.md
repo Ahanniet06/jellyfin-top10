@@ -1,6 +1,6 @@
 # Jellyfin Top 10
 
-Plugin expérimental autonome pour Jellyfin 12.4 (Jellyfin Web). Aucun Python, clé API, compte dédié, JavaScript Injector ou autre plugin requis sur le serveur.
+Plugin expérimental autonome pour Jellyfin 12.4 (Jellyfin Web). Aucun Python, JavaScript Injector ou autre plugin requis. Popularité et visionnages locaux restent sans clé API ; les tendances exigent un jeton de lecture TMDB.
 
 ## Installation
 
@@ -11,7 +11,15 @@ Plugin expérimental autonome pour Jellyfin 12.4 (Jellyfin Web). Aucun Python, c
 
 Par défaut, le plugin traite en flux l'export GZIP public TMDB des films (sans compte ni clé API), publié vers 8 h UTC. Seuls les identifiants TMDB des films de la médiathèque sont retenus. Le score de popularité TMDB n'est pas le nombre de visionnages. Les titres sans identifiant et les entrées adult/video sont ignorés. Les utilisateurs ne voient que les films autorisés. Le classement précédent reste disponible si le téléchargement échoue. Aucun export complet n'est enregistré : seul `top10-popularity.json` est conservé, remplacé atomiquement après succès; le temporaire est supprimé. Source : https://developer.themoviedb.org/docs/daily-id-exports.
 
-Tableau de bord → Plugins → Top 10 : nombre de films (5–50), titre, choix de la source (TMDB ou local), actualisation quotidienne activable et heure UTC (9 par défaut), bouton Actualiser maintenant, date et nombre de correspondances. La première actualisation se déclenche au démarrage si nécessaire; les nouveaux films entrent dans le classement à la prochaine actualisation. La mise à jour est asynchrone sur le serveur Jellyfin et ne bloque pas la page d'accueil.
+Tableau de bord → Plugins → Top 10 : nombre de films (5–50), titre, choix de la source (popularité, tendances jour, tendances semaine, local), actualisation quotidienne activable et heure UTC (9 par défaut), bouton Actualiser maintenant, date et nombre de correspondances. La première actualisation se déclenche au démarrage si nécessaire; les nouveaux films entrent dans le classement à la prochaine actualisation. La mise à jour est asynchrone sur le serveur Jellyfin et ne bloque pas la page d'accueil.
+
+## Tendances TMDB (1.4)
+
+Sélectionner Tendances jour ou Tendances semaine et coller le **API Read Access Token** depuis https://www.themoviedb.org/settings/api dans les paramètres administrateur. Le jeton est conservé en clair dans un fichier privé du dossier de données Jellyfin (droits 0600 sous Unix, droits du dossier sous Windows), jamais dans le manifest ou les réponses API. Le champ vide conserve le jeton, la case de suppression le retire. Utiliser HTTPS pour les réglages distants.
+
+Le serveur interroge /3/trending/movie/day ou /3/trending/movie/week, jusqu'à 30 pages (environ 600 entrées), toutes les 6 heures si l'actualisation automatique est activée. L'ordre des résultats TMDB est conservé, sans tri sur popularity ni remplissage artificiel. Seuls les films correspondants et autorisés sont présentés ; il peut donc y en avoir moins que le nombre demandé. Caches séparés, remplacement atomique, dernière réussite conservée en cas d'erreur HTTP. Les requêtes réelles nécessitent un jeton valide ; CI teste les réponses simulées et la configuration serveur, pas le service externe avec un vrai jeton.
+
+This product uses the TMDB API but is not endorsed or certified by TMDB.
 
 ## Classement local (facultatif)
 

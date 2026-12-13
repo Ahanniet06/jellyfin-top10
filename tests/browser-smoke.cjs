@@ -27,6 +27,20 @@ async function req(path, method='GET', body, token) {
   await req('/Top10/Settings','POST',{...cfg,AutoRefresh:false},login.AccessToken);
   assert.equal((await req('/Top10/Settings','GET',undefined,login.AccessToken)).AutoRefresh,false);
   await req('/Top10/Status','GET',undefined,login.AccessToken);
+  const admin={Authorization:authorization+', Token='+JSON.stringify(login.AccessToken),'Content-Type':'application/json'};
+  const missing=await fetch(base+'/Top10/Settings',{method:'POST',headers:admin,body:JSON.stringify({...cfg,Source:'TrendingDay',AutoRefresh:false})});
+  assert.equal(missing.status,400,'Trending needs a token');
+  for(const source of ['TrendingDay','TrendingWeek','Local','TMDB']){
+    const saved=await req('/Top10/Settings','POST',{...cfg,Source:source,AutoRefresh:false,TmdbToken:source==='TrendingDay'?'fixture-token':undefined},login.AccessToken);
+    assert.equal(saved.Source,source);assert.equal(saved.HasTmdbToken,true);
+    assert(!JSON.stringify(saved).includes('fixture-token'),'Secret not returned by settings endpoint');
+    const actual=await req('/Top10/Items','GET',undefined,login.AccessToken);
+    assert(Array.isArray(actual.Items));assert(actual.Title.includes(source==='TrendingDay'?'jour':source==='TrendingWeek'?'semaine':source==='Local'?'serveur':'populaires'));
+    assert.equal((await req('/Top10/Status','GET',undefined,login.AccessToken)).Source,source);
+  }
+  await req('/Top10/Settings','POST',{...cfg,AutoRefresh:false,ClearTmdbToken:true},login.AccessToken);
+  assert.equal((await req('/Top10/Settings','GET',undefined,login.AccessToken)).HasTmdbToken,false);
+  assert(!JSON.stringify(await req(configPath,'GET',undefined,login.AccessToken)).includes('fixture-token'),'Secret not in generic plugin configuration');
   const browser=await chromium.launch({headless:true});
   const page=await browser.newPage();
   page.on('pageerror',err=>console.log('Page error:',err.message));
@@ -51,6 +65,7 @@ async function req(path, method='GET', body, token) {
     await page.goto(base+'/web/index.html#/configurationpage?name=Top10Settings');
     await page.locator('#top10Count').waitFor({state:'visible',timeout:45000});
     await page.waitForFunction(()=>document.querySelector('#top10Count')?.value==='10'&&!document.querySelector('#top10Count')?.disabled,{},{timeout:20000});
+    assert.deepEqual(await page.locator('#top10Source option').evaluateAll(nodes=>nodes.map(n=>n.value)),['TMDB','TrendingDay','TrendingWeek','Local']);
     await page.locator('#top10Count').fill('15');
     await page.locator('#top10Title').fill('Test TMDB');
     await page.locator('#top10SettingsForm button[type=submit]').click();
@@ -62,6 +77,8 @@ async function req(path, method='GET', body, token) {
     const afterSave=await req('/Top10/Items','GET',undefined,login.AccessToken);
     assert.equal(afterSave.Title,'Test TMDB');
     console.log('PASS: persisted configuration and ranking API use new title');
+    await page.locator('#top10Refresh').waitFor({state:'visible'});
+    await page.waitForFunction(()=>!document.querySelector('#top10Refresh')?.disabled,{},{timeout:45000});
     await page.locator('#top10Refresh').click();
     await page.waitForFunction(()=>document.querySelector('#top10SettingsMessage')?.textContent==='Actualisation demandée.',{},{timeout:20000});
     await page.goto(base+'/web/index.html#/home');

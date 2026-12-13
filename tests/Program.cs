@@ -37,3 +37,23 @@ try{
     try { await PopularityCore.SaveAsync(snapshotPath,new PopularitySnapshot(now,"2026-12-13",0,0,new()),cancelled.Token); throw new Exception("Cancellation not honored"); } catch(OperationCanceledException){}
     Check(File.ReadAllText(snapshotPath).Contains("2026-12-12") && Directory.GetFiles(dir).Length==1,"cancelled update preserves previous snapshot");
 }finally{Directory.Delete(dir,true);}
+
+using(var mock=new HttpClient(new TrendingFixture())){
+    var day=await TrendingCore.ReadAsync(mock,"TrendingDay","fixture-token",new HashSet<int>{42,84,99,123},CancellationToken.None);
+    Check(day.Count==2&&day[42]>day[84]&&!day.ContainsKey(99)&&!day.ContainsKey(123),"Trending uses official page order, deduplicates, excludes adult and non-library films");
+    var week=await TrendingCore.ReadAsync(mock,"TrendingWeek","fixture-token",new HashSet<int>{42,84},CancellationToken.None);
+    Check(week[84]>week[42],"Weekly ranking uses the weekly endpoint, not daily scores");
+}
+using(var mock=new HttpClient(new TrendingFixture(true))){
+    try{await TrendingCore.ReadAsync(mock,"TrendingDay","fixture-token",new HashSet<int>{42},CancellationToken.None);throw new Exception("HTTP failure ignored");}
+    catch(HttpRequestException){Check(true,"Trending HTTP failure rejected");}
+}
+sealed class TrendingFixture(bool fail=false):HttpMessageHandler {
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage req,CancellationToken ct){
+        if(req.RequestUri!.Host!="api.themoviedb.org"||req.Headers.Authorization?.Scheme!="Bearer"||req.Headers.Authorization.Parameter!="fixture-token")throw new Exception("Incorrect request");
+        bool second=req.RequestUri.Query.Contains("page=2");
+        bool week=req.RequestUri.AbsolutePath.EndsWith("/week");
+        string json=second?"""{"page":2,"total_pages":2,"results":[{"id":42},{"id":84},{"id":99,"adult":true}]}""":week?"""{"page":1,"total_pages":2,"results":[{"id":84,"popularity":1},{"id":42,"popularity":999}]}""":"""{"page":1,"total_pages":2,"results":[{"id":777},{"id":42,"popularity":1}]}""";
+        return Task.FromResult(new HttpResponseMessage(fail?System.Net.HttpStatusCode.Unauthorized:System.Net.HttpStatusCode.OK){Content=new StringContent(json)});
+    }
+}

@@ -3,21 +3,23 @@
 <div id="top10SettingsPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-checkbox,emby-select">
 <div data-role="content"><div class="content-primary">
 <h2>Top 10 — configuration</h2>
-<p>Classement des films de la médiathèque selon les exports publics TMDB, sans clé API. La popularité TMDB n'est pas un nombre de visionnages.</p>
+<p>Classement des films de la médiathèque : popularité TMDB sans clé API, tendances du jour/de la semaine avec jeton TMDB, ou visionnages locaux.</p>
 <form id="top10SettingsForm">
-<div class="selectContainer"><label for="top10Source">Source du classement</label><select is="emby-select" id="top10Source"><option value="TMDB">Popularité mondiale TMDB</option><option value="Local">Visionnages locaux (7 jours)</option></select></div>
+<div class="selectContainer"><label for="top10Source">Source du classement</label><select is="emby-select" id="top10Source"><option value="TMDB">Popularité mondiale TMDB</option><option value="TrendingDay">Tendances TMDB — jour</option><option value="TrendingWeek">Tendances TMDB — semaine</option><option value="Local">Visionnages locaux (7 jours)</option></select></div>
+<div class="inputContainer"><label for="top10Token">TMDB API Read Access Token (tendances uniquement)</label><input is="emby-input" id="top10Token" type="password" maxlength="4096" autocomplete="new-password"><div class="fieldDescription" id="top10TokenStatus">Ne pas renseigner pour conserver le jeton enregistré. <a href="https://www.themoviedb.org/settings/api" target="_blank" rel="noopener noreferrer">Obtenir le jeton TMDB</a>.</div></div>
+<label class="checkboxContainer"><input is="emby-checkbox" type="checkbox" id="top10ClearToken"><span>Supprimer le jeton enregistré (hors modes tendances)</span></label>
 <div class="inputContainer"><label for="top10Count">Nombre de films (5 à 50)</label><input is="emby-input" id="top10Count" type="number" min="5" max="50" required></div>
 <div class="inputContainer"><label for="top10Title">Titre personnalisé (facultatif)</label><input is="emby-input" id="top10Title" maxlength="120"></div>
-<label class="checkboxContainer"><input is="emby-checkbox" type="checkbox" id="top10Auto"><span>Actualiser automatiquement chaque jour</span></label>
-<div class="inputContainer"><label for="top10Hour">Heure d'actualisation UTC (8 à 23)</label><input is="emby-input" id="top10Hour" type="number" min="8" max="23" required><div class="fieldDescription">9 h UTC = 10 h en France en hiver, 11 h en été.</div></div>
+<label class="checkboxContainer"><input is="emby-checkbox" type="checkbox" id="top10Auto"><span>Actualiser automatiquement (popularité : chaque jour ; tendances : toutes les 6 heures)</span></label>
+<div class="inputContainer"><label for="top10Hour">Heure d'actualisation UTC de la popularité (8 à 23)</label><input is="emby-input" id="top10Hour" type="number" min="8" max="23" required><div class="fieldDescription">9 h UTC = 10 h en France en hiver, 11 h en été.</div></div>
 <button is="emby-button" type="submit" class="raised button-submit block">Enregistrer</button>
 </form>
 <h2>Actualisation TMDB</h2>
-<p>Le classement précédent est conservé si une actualisation échoue. Aucun export complet n'est conservé.</p>
+<p>Le classement de chaque source est conservé séparément si son actualisation échoue. Les tendances parcourent au maximum 30 pages TMDB ; seuls les films présents dans la médiathèque sont affichés, même si le nombre demandé n'est pas atteint.</p>
 <button is="emby-button" type="button" class="raised block" id="top10Refresh">Actualiser maintenant</button>
 <p id="top10SettingsStatus" role="status" aria-live="polite">Chargement…</p>
 <p id="top10SettingsMessage" role="status" aria-live="polite"></p>
-<p>Données de popularité : <a href="https://www.themoviedb.org/" target="_blank" rel="noopener noreferrer">The Movie Database (TMDB)</a>.</p>
+<p>This product uses the TMDB API but is not endorsed or certified by TMDB. Données : <a href="https://www.themoviedb.org/" target="_blank" rel="noopener noreferrer">The Movie Database (TMDB)</a>.</p>
 </div></div>
 <script>
 (function(){
@@ -31,7 +33,7 @@ async function request(path,method='GET',body){
  if(url.origin!==expected.origin||url.pathname!==expected.pathname)throw new Error('Invalid server address');
  const session=ApiClient.accessToken();
  if(!session)throw new Error('Authentication required');
- const headers={Authorization:'MediaBrowser Client="Top10", Device="Browser", DeviceId="Top10-Web", Version="1.3.8", Token='+JSON.stringify(session)};
+ const headers={Authorization:'MediaBrowser Client="Top10", Device="Browser", DeviceId="Top10-Web", Version="1.4.0", Token='+JSON.stringify(session)};
  if(body!==undefined)headers['Content-Type']='application/json';
  const response=await fetch(url,{method,headers,body:body===undefined?undefined:JSON.stringify(body),cache:'no-store',redirect:'error'});
  if(!response.ok)throw new Error('HTTP '+response.status);
@@ -40,17 +42,18 @@ async function request(path,method='GET',body){
 async function updateStatus(){
  try{
   const s=await request('Top10/Status');
-  status.textContent=(s.Running||s.Queued?'Actualisation en cours… ':'')+'Dernière réussite : '+(s.LastUpdated?new Date(s.LastUpdated).toLocaleString():'aucune')+' — Export : '+(s.ExportDate||'—')+' — Films reconnus : '+(s.MatchedIds||0)+' / '+(s.LibraryIds||0)+(s.LastError?' — '+s.LastError:'');
-  refresh.disabled=!!(s.Running||s.Queued);
+  status.textContent=(s.Running||s.Queued?'Actualisation en cours… ':'')+'Dernière réussite : '+(s.LastUpdated?new Date(s.LastUpdated).toLocaleString():'aucune')+' — Date : '+(s.ExportDate||'—')+' — Films reconnus : '+(s.MatchedIds||0)+' / '+(s.LibraryIds||0)+(s.LastError?' — '+s.LastError:'');
+  refresh.disabled=!!(s.Running||s.Queued||s.Source==='Local'||(s.Source?.startsWith('Trending')&&!s.HasTmdbToken));
  }catch{status.textContent='État indisponible.';}
 }
-let loaded=false, loading=false;
+let loaded=false, loading=false, hasToken=false;
+function tokenStatus(){f('top10TokenStatus').firstChild.textContent=hasToken?'Jeton enregistré. Champ vide = conserver. ':'Aucun jeton enregistré. ';}
 const fields=[...form.querySelectorAll('input,select,button')];
 function disable(value){fields.forEach(field=>field.disabled=value);}
 async function load(){
  if(loaded||loading)return;
  loading=true;disable(true);
- try{const c=await request('Top10/Settings');f('top10Source').value=c.Source||'TMDB';f('top10Count').value=c.MovieCount||10;f('top10Title').value=c.Title||'';f('top10Auto').checked=c.AutoRefresh!==false;f('top10Hour').value=c.RefreshHourUtc||9;loaded=true;disable(false);await updateStatus();}
+ try{const c=await request('Top10/Settings');f('top10Source').value=c.Source||'TMDB';f('top10Count').value=c.MovieCount||10;f('top10Title').value=c.Title||'';f('top10Auto').checked=c.AutoRefresh!==false;f('top10Hour').value=c.RefreshHourUtc||9;hasToken=!!c.HasTmdbToken;tokenStatus();loaded=true;disable(false);await updateStatus();}
  catch{msg.textContent='Impossible de charger les paramètres.';}finally{loading=false;}
 }
 let timer;
@@ -59,11 +62,14 @@ page.addEventListener('pagehide',()=>clearInterval(timer));
 form.addEventListener('submit',async e=>{
  e.preventDefault();if(!loaded||!form.reportValidity())return;
  const c={Source:f('top10Source').value,MovieCount:Number(f('top10Count').value),Title:f('top10Title').value.trim(),AutoRefresh:f('top10Auto').checked,RefreshHourUtc:Number(f('top10Hour').value)};
+ const secret=f('top10Token').value.trim(),clear=f('top10ClearToken').checked;
+ if(c.Source.startsWith('Trending')&&(clear||(!hasToken&&!secret))){msg.textContent='Un jeton API TMDB est nécessaire pour les tendances.';return;}
  disable(true);msg.textContent='Enregistrement…';
  try{
-  await request('Top10/Settings','POST',c);
+  await request('Top10/Settings','POST',{...c,TmdbToken:secret||undefined,ClearTmdbToken:clear});
   const saved=await request('Top10/Settings');
   if(Object.keys(c).some(k=>saved[k]!==c[k]))throw new Error('Settings not persisted');
+  hasToken=!!saved.HasTmdbToken;f('top10Token').value='';f('top10ClearToken').checked=false;tokenStatus();
   window.dispatchEvent(new Event('top10-settings-saved'));msg.textContent='Paramètres enregistrés.';await updateStatus();
  }catch{msg.textContent='Échec de l’enregistrement.';}finally{disable(false);}
 });
