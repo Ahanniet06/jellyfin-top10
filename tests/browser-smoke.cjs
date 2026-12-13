@@ -21,7 +21,7 @@ async function req(path, method='GET', body, token) {
   const ranking=await req('/Top10/Items','GET',undefined,login.AccessToken);
   assert(Array.isArray(ranking.Items),'Authenticated ranking endpoint returns Items');
   const discover=await req('/Top10/Discover?offsetMinutes=60','GET',undefined,login.AccessToken);
-  assert(Array.isArray(discover.Items)&&typeof discover.Title==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(discover.Date),'Authenticated daily Discover endpoint');
+  assert(Array.isArray(discover.Rows)&&Array.isArray(discover.Items)&&typeof discover.Title==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(discover.Date),'Authenticated daily Discover endpoint');
   const forbidden=await fetch(base+'/Top10/Discover');assert([401,403].includes(forbidden.status),'Discover must require authentication');
   const configPath='/Plugins/f605f532-27bf-47b6-899b-5ca54c160a02/Configuration';
   const cfg=await req(configPath,'GET',undefined,login.AccessToken);
@@ -142,12 +142,14 @@ async function req(path, method='GET', body, token) {
     // Feed the real shipped browser renderer an authorized synthetic selection.
     await page.route('**/Top10/Discover?*',async route=>{
       const items=Array.from({length:8},(_,i)=>({Id:(i+1).toString(16).padStart(32,'0'),Type:'Movie',Name:'Discover fixture '+i,MediaType:'Video'}));
-      await route.fulfill({json:{Title:'Découverte de test',Items:items}});
+      const Rows=Array.from({length:3},(_,j)=>({Title:j===0?'Découverte de test':'Découverte '+j,Items:items.map((x,i)=>({...x,Id:(j*8+i+1).toString(16).padStart(32,'0')}))}));
+      await route.fulfill({json:{Rows}});
     });
     await page.reload();
     await page.locator('#local-discover-section .card[data-id]').first().waitFor({state:'visible',timeout:45000});
     assert(await page.evaluate(()=>document.getElementById('local-top10-section')?.nextElementSibling?.id==='local-discover-section'),'Discover immediately follows Top 10');
-    assert.equal(await page.locator('#local-discover-section').count(),1);
+    assert.equal(await page.locator('[data-discover-row]').count(),3);
+    assert(await page.evaluate(()=>{const a=document.getElementById('local-discover-section');return a.nextElementSibling?.id==='local-discover-section-2'&&a.nextElementSibling.nextElementSibling?.id==='local-discover-section-3';}),'Discover rows are consecutive');
     assert.equal(await page.locator('#local-discover-section h2').textContent(),'Découverte de test');
     await page.waitForFunction(()=>window.__localTop10Status?.stage==='rendered'&&Number.isFinite(window.__localTop10Status?.apiMs),{},{timeout:30000});
     const gutter=await page.evaluate(()=>{

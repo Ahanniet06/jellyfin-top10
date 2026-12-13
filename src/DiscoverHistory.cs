@@ -6,7 +6,7 @@ namespace Jellyfin.Plugin.Top10;
 public sealed class DiscoverHistory(IServerApplicationPaths paths,ILogger<DiscoverHistory> log)
 {
     private readonly object gate=new();
-    public DiscoverSelection GetOrCreate(Guid user,string day,Func<IReadOnlyCollection<DiscoverDay>,DiscoverSelection> create)
+    public DiscoverSelection[] GetOrCreate(Guid user,string day,Func<IReadOnlyCollection<DiscoverDay>,DiscoverSelection[]> create)
     {
         lock(gate){
             var folder=Path.Combine(paths.DataPath,"discover-history");
@@ -15,11 +15,12 @@ public sealed class DiscoverHistory(IServerApplicationPaths paths,ILogger<Discov
             try{if(File.Exists(file))history=JsonSerializer.Deserialize<List<DiscoverDay>>(File.ReadAllText(file))??new();}
             catch(Exception ex){log.LogWarning(ex,"Could not read Discover history");}
             var existing=history.FirstOrDefault(x=>x.Date==day);
-            if(existing!=null)return existing.Selection;
+            if(existing?.Rows!=null)return existing.Rows;
             var selection=create(history);
             // Do not permanently cache an empty selection while a library is being populated.
-            if(selection.Ids.Length==0)return selection;
-            history.Add(new(day,selection));
+            if(selection.Length==0)return selection;
+            history.RemoveAll(x=>x.Date==day);
+            history.Add(new(day,selection[0],selection));
             var tmp=file+".tmp";
             try{
                 Directory.CreateDirectory(folder);

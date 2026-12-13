@@ -40,12 +40,13 @@ public sealed class DiscoverController(IUserManager users, ILibraryManager libra
                     cast.Where(p=>p.Type.ToString()=="Director").Select(p=>p.Name).ToArray(),
                     x.ProductionLocations?.ToArray(),x.Tags?.ToArray(),x.PremiereDate);
             }).ToArray();
-            return DiscoverCore.Select(movies,id,now,history:previous);
+            return DiscoverCore.SelectRows(movies,id,now,history:previous);
         });
         // Stored IDs never bypass current Jellyfin permissions.
-        if(selection.Ids.Length==0)return Ok(new {selection.Title,Date=day,Items=Array.Empty<object>()});
-        var selectedQuery=Query();selectedQuery.ItemIds=selection.Ids;
+        if(selection.Length==0)return Ok(new {Date=day,Rows=Array.Empty<object>(),Title="À découvrir aujourd'hui",Items=Array.Empty<object>()});
+        var selectedQuery=Query();selectedQuery.ItemIds=selection.SelectMany(r=>r.Ids).Distinct().ToArray();
         var visible=root.GetItems(selectedQuery).Items.Where(x=>x.IsVisible(user)).DistinctBy(x=>x.Id).ToDictionary(x=>x.Id);
-        return Ok(new {selection.Title,Date=day,Items=dto.GetBaseItemDtos(selection.Ids.Where(visible.ContainsKey).Select(i=>visible[i]).ToArray(),options,user)});
+        var rows=selection.Select(r=>new {r.Title,Items=dto.GetBaseItemDtos(r.Ids.Where(visible.ContainsKey).Select(i=>visible[i]).ToArray(),options,user)}).ToArray();
+        return Ok(new {Date=day,Rows=rows,rows[0].Title,rows[0].Items});
     }
 }

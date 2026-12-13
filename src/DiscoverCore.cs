@@ -5,8 +5,11 @@ namespace Jellyfin.Plugin.Top10;
 
 public sealed record DiscoverMovie(Guid Id, string[] Genres, int Year, long Minutes, double Rating, bool Played,
     string[]? Actors=null, string[]? Directors=null, string[]? Countries=null, string[]? Tags=null, DateTime? Premiere=null);
-public sealed record DiscoverSelection(string Title, Guid[] Ids);
-public sealed record DiscoverDay(string Date, DiscoverSelection Selection);
+public sealed record DiscoverSelection(string Title, Guid[] Ids, string? Family=null);
+public sealed record DiscoverDay(string Date, DiscoverSelection Selection, DiscoverSelection[]? Rows=null)
+{
+    public DiscoverSelection[] AllRows()=>Rows??new[]{Selection};
+}
 public static class DiscoverCore
 {
     private static ulong Score(string seed, string value) =>
@@ -14,17 +17,19 @@ public static class DiscoverCore
     public static string Day(DateTimeOffset now)=>now.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture);
     private sealed record Rule(string Title,string Family,DiscoverMovie[] Items,int Priority);
     public static DiscoverSelection Select(IReadOnlyCollection<DiscoverMovie> movies, Guid user, DateTimeOffset now, int limit=16,
-        IReadOnlyCollection<DiscoverDay>? history=null)
+        IReadOnlyCollection<DiscoverDay>? history=null, IReadOnlyCollection<DiscoverSelection>? current=null)
     {
         limit=Math.Clamp(limit,1,50);
         var day=Day(now);var seed=$"{user:N}|{day}";
         var all=movies.DistinctBy(x=>x.Id).ToArray();
         var pool=all.Where(x=>!x.Played).ToArray();
         if(pool.Length==0)pool=all;
+        var used=(current??Array.Empty<DiscoverSelection>()).SelectMany(r=>r.Ids).ToHashSet();
+        pool=pool.Where(x=>!used.Contains(x.Id)).ToArray();
         if(pool.Length==0)return new("À découvrir aujourd'hui",Array.Empty<Guid>());
         var previous=(history??Array.Empty<DiscoverDay>()).Where(h=>string.CompareOrdinal(h.Date,day)<0).OrderByDescending(h=>h.Date).ToArray();
-        var recentTitles=previous.Take(14).Select(h=>h.Selection.Title).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var recentFilms=previous.Take(7).SelectMany(h=>h.Selection.Ids).ToHashSet();
+        var recentTitles=previous.Take(14).SelectMany(h=>h.AllRows()).Select(r=>r.Title).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var recentFilms=previous.Take(7).SelectMany(h=>h.AllRows()).SelectMany(r=>r.Ids).ToHashSet();
         var rules=new List<Rule>();
         int minimum=Math.Min(6,pool.Length);
         void Add(string title,string family,Func<DiscoverMovie,bool> match,int priority=0){
@@ -77,8 +82,14 @@ public static class DiscoverCore
             Add("Il y a "+years+" ans au cinéma","anniversaire",x=>x.Year==year);
         }
         Add("À découvrir aujourd'hui","général",x=>true);
-        var eligible=rules.Where(r=>!recentTitles.Contains(r.Title)).ToArray();
-        if(eligible.Length==0)eligible=rules.ToArray();
+        var currentTitles=(current??Array.Empty<DiscoverSelection>()).Select(r=>r.Title).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var currentFamilies=(current??Array.Empty<DiscoverSelection>()).Select(r=>r.Family).ToHashSet();
+        var distinct=rules.Where(r=>!currentTitles.Contains(r.Title)).ToArray();
+        if(distinct.Length==0)return new("À découvrir aujourd'hui",Array.Empty<Guid>());
+        var eligible=distinct.Where(r=>!recentTitles.Contains(r.Title)).ToArray();
+        if(eligible.Length==0)eligible=distinct;
+        var diverse=eligible.Where(r=>!currentFamilies.Contains(r.Family)).ToArray();
+        if(diverse.Length>0)eligible=diverse;
         var priority=eligible.Max(r=>r.Priority);
         // Calendar specials have priority on the actual holiday; regular seasonal rows
         // participate in the ordinary rotation so December does not become repetitive.
@@ -86,6 +97,17 @@ public static class DiscoverCore
         var families=eligible.GroupBy(r=>r.Family).OrderBy(g=>g.Key,StringComparer.Ordinal).ToArray();
         var family=families[(int)(Score(seed,"family")%(ulong)families.Length)];
         var chosen=family.OrderBy(r=>Score(seed,r.Title)).ThenBy(r=>r.Title,StringComparer.Ordinal).First();
-        return new(chosen.Title,chosen.Items.OrderBy(x=>recentFilms.Contains(x.Id)).ThenBy(x=>Score(seed+"|"+chosen.Title,x.Id.ToString("N"))).Take(limit).Select(x=>x.Id).ToArray());
+        return new(chosen.Title,chosen.Items.OrderBy(x=>recentFilms.Contains(x.Id)).ThenBy(x=>Score(seed+"|"+chosen.Title,x.Id.ToString("N"))).Take(limit).Select(x=>x.Id).ToArray(),chosen.Family);
+    }
+    public static DiscoverSelection[] SelectRows(IReadOnlyCollection<DiscoverMovie> movies,Guid user,DateTimeOffset now,
+        IReadOnlyCollection<DiscoverDay>? history=null,int count=3,int limit=16)
+    {
+        var rows=new List<DiscoverSelection>();
+        for(int i=0;i<Math.Clamp(count,1,5);i++){
+            var row=Select(movies,user,now,limit,history,rows);
+            if(row.Ids.Length==0)break;
+            rows.Add(row);
+        }
+        return rows.ToArray();
     }
 }

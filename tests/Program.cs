@@ -66,6 +66,12 @@ Check(DiscoverCore.Select(seasonal,u,new DateTimeOffset(2026,12,25,12,0,0,TimeSp
 Check(DiscoverCore.Select(Array.Empty<DiscoverMovie>(),u,now).Ids.Length==0,"Discover handles empty libraries");
 Check(DiscoverCore.Select(discoverMovies.Select(m=>m with {Played=true}).ToArray(),u,now).Ids.Length==16,"Discover can revisit fully watched libraries");
 
+var multiMovies=Enumerable.Range(1,100).Select(i=>new DiscoverMovie(new Guid(i,0,0,new byte[8]),new[]{i%2==0?"Action":"Comedy"},1990+i%30,85,8,false)).ToArray();
+var dailyRows=DiscoverCore.SelectRows(multiMovies,u,now);
+Check(dailyRows.Length==3&&dailyRows.Select(r=>r.Title).Distinct().Count()==3,"Three distinct daily categories");
+Check(dailyRows.SelectMany(r=>r.Ids).Distinct().Count()==dailyRows.Sum(r=>r.Ids.Length),"No movie duplicates across rows");
+Check(dailyRows.Select(r=>r.Title).SequenceEqual(DiscoverCore.SelectRows(multiMovies,u,now.AddHours(6)).Select(r=>r.Title)),"Daily rows stable throughout day");
+Check(DiscoverCore.SelectRows(Array.Empty<DiscoverMovie>(),u,now).Length==0,"No empty rows");
 sealed class TrendingFixture(bool fail=false):HttpMessageHandler {
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage req,CancellationToken ct){
         if(req.RequestUri!.Host!="api.themoviedb.org"||req.Headers.Authorization?.Scheme!="Bearer"||req.Headers.Authorization.Parameter!="fixture-token")throw new Exception("Incorrect request");

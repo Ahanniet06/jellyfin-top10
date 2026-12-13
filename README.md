@@ -50,3 +50,7 @@ Preserves the native `emby-scroller` class on both the native and fallback Disco
 ## 2.2 — Daily Discover
 
 One editorial row per user and local calendar day (midnight in the browser's timezone). Up to 16 films; generated categories from actors, directors, production countries, genres, years and decades; keyword themes, ratings, runtime, seasonal events and viewing history. Themes require up to six eligible films. The selection is persisted per user in `discover-history` under Jellyfin's data directory, with 30 dates retained; the last 14 titles and seven days of film IDs are avoided when alternatives exist. Current library permissions are reapplied on every response. Newly watched movies can remain in the current day's locked selection until tomorrow. Missing metadata limits the possible themes; no external TMDB calls, awards, birthdays or film-similarity engine. Existing native card styling and scroller gutters are unchanged.
+
+## 2.3 — Three daily Discover rows
+
+Up to three consecutive native-style rows, 16 movies each, with distinct titles and no duplicated film IDs across rows. The engine prefers different category families and avoids recent themes and films where possible. Same daily persistence, with migration from single-row history. Smaller libraries may produce fewer rows. All rows renew at local midnight; rendering preserves native margins and CSS classes.

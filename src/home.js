@@ -3,7 +3,7 @@
   const KEY = '__localTop10v1';
   if (window[KEY]) return;
   window[KEY] = true;
-  const diagnostics = window.__localTop10Status = { stage: 'script-loaded', version: '2.2.0.0' };
+  const diagnostics = window.__localTop10Status = { stage: 'script-loaded', version: '2.3.0.0' };
   const SECTION = 'local-top10-section', TTL = 60 * 1000, STORAGE = 'jellyfin-top10-v2', DISK_TTL = 2 * TTL;
   const css = `
     #${SECTION} { color: inherit; }
@@ -83,7 +83,7 @@
       const session=api.accessToken();
       if(session) {
         const url=ctx.endpoint;
-        const response=await fetch(url,{headers:{Authorization:'MediaBrowser Client="Top10", Device="Browser", DeviceId="Top10-Web", Version="2.2.0", Token='+JSON.stringify(session)},cache:'no-store',redirect:'error'});
+        const response=await fetch(url,{headers:{Authorization:'MediaBrowser Client="Top10", Device="Browser", DeviceId="Top10-Web", Version="2.3.0", Token='+JSON.stringify(session)},cache:'no-store',redirect:'error'});
         if(!response.ok) {const error=new Error('HTTP '+response.status);error.status=response.status;throw error;}
         return response.json();
       }
@@ -137,7 +137,7 @@
     if(!items.length)return null;
     // The existing Jellyfin movie section exposes the actual cardBuilder closure.
     for(const node of target.querySelectorAll('.itemsContainer')){
-      if(node.closest('#'+SECTION+', #local-discover-section')||typeof node.getItemsHtml!=='function'||!node.querySelector('.portraitCard'))continue;
+      if(node.closest('#'+SECTION+', [data-discover-row]')||typeof node.getItemsHtml!=='function'||!node.querySelector('.portraitCard'))continue;
       try{
         const html=node.getItemsHtml(items);
         if(typeof html!=='string')continue;
@@ -167,7 +167,7 @@
   // Ignore both injected sections when choosing an anchor. The first native
   // section is stable even if Featured arrives later or its image finishes loading.
   function placeRow(target,row){
-    const first=Array.from(target.children).find(x=>x.id!==SECTION&&x.id!=='local-discover-section'&&x.id!=='jellyfin-featured-banner'&&x.classList.contains('verticalSection'));
+    const first=Array.from(target.children).find(x=>x.id!==SECTION&&!x.hasAttribute('data-discover-row')&&x.id!=='jellyfin-featured-banner'&&x.classList.contains('verticalSection'));
     if(first){if(first.nextElementSibling!==row)first.after(row);}
     else if(row.parentElement!==target)target.append(row);
   }
@@ -178,7 +178,7 @@
     const baseSignature=JSON.stringify([title,empty,items.map(x=>[x.Id,x.Name,x.ImageTags?.Primary,x.UserData?.Played,x.UserData?.IsFavorite,x.UserData?.PlaybackPositionTicks])]);
     if(old?.parentElement===target&&old.dataset.owner===ctx.key&&old.dataset.signature===baseSignature&&old.dataset.renderer==='native')return;
     // Avoid repeatedly building cards if no suitable native section is ready yet.
-    const available=items.length&&Array.from(target.querySelectorAll('.itemsContainer')).some(n=>!n.closest('#'+SECTION+', #local-discover-section')&&typeof n.getItemsHtml==='function'&&n.querySelector('.portraitCard'));
+    const available=items.length&&Array.from(target.querySelectorAll('.itemsContainer')).some(n=>!n.closest('#'+SECTION+', [data-discover-row]')&&typeof n.getItemsHtml==='function'&&n.querySelector('.portraitCard'));
     if(old?.parentElement===target&&old.dataset.owner===ctx.key&&old.dataset.signature===baseSignature&&(!available||old.dataset.nativeAttempt==='true'))return;
     const html=available?findNativeRenderer(target,items):null;
     const native=html!==null?makeNativeRow(items,ctx,title,html):null;
@@ -254,21 +254,24 @@
   function invalidate(purge=true){generation++;cache=null;pending=null;retryAt=0;hydrated=false;hydration=null;storageKey=null;revalidate=false;if(purge)clearStorage();document.getElementById(SECTION)?.remove();}
 
   // Discover shares the authenticated session and the Top 10 placement lifecycle.
-  const DISC='local-discover-section', DISC_STORE='jellyfin-discover-v2', DISC_TTL=120000;
+  const DISC='local-discover-section', DISC_STORE='jellyfin-discover-v3', DISC_TTL=120000;
   const discStatus=window.__localDiscoverStatus={stage:'idle'};
   let discKey='',discCache=null,discPending=null,discRetry=0,discRestored=false,discRevalidate=false;
   function discClear(){try{sessionStorage.removeItem(DISC_STORE);}catch{}}
-  function discPlace(target,row){
-    const top=target.querySelector('#'+SECTION);
-    if(!top||top.parentElement!==target)return false;
-    if(top.nextElementSibling!==row)top.after(row);
+  const discId=i=>i===0?DISC:DISC+'-'+(i+1);
+  function discRemove(){document.querySelectorAll('[data-discover-row]').forEach(n=>n.remove());}
+  function discMark(row,i){row.id=discId(i);row.dataset.discoverRow=String(i);return row;}
+  function discPlace(target,row,i=0){
+    const anchor=target.querySelector('#'+(i===0?SECTION:discId(i-1)));
+    if(!anchor||anchor.parentElement!==target)return false;
+    if(anchor.nextElementSibling!==row)anchor.after(row);
     return true;
   }
   // Match Jellyfin's overflow portrait cards as well as regular portrait cards.
   // The actual latest-movies renderer commonly returns overflowPortraitCard, not portraitCard.
   const discPortrait='.card.portraitCard,.card.overflowPortraitCard,.card.mixedPortraitCard';
   function discSources(target){
-    return Array.from(target.querySelectorAll('.itemsContainer')).filter(n=>!n.closest('#'+SECTION+', #'+DISC+', #jellyfin-featured-banner'));
+    return Array.from(target.querySelectorAll('.itemsContainer')).filter(n=>!n.closest('#'+SECTION+', [data-discover-row], #jellyfin-featured-banner'));
   }
   function discShape(node){
     const sample=node?.querySelector(discPortrait);
@@ -344,49 +347,60 @@
     }
     return null;
   }
+  function discRenderOne(target,ctx,selection,i){
+    if(!target||container()!==target||getContext()?.key!==ctx.key||!target.querySelector('#'+SECTION))return;
+    const old=document.getElementById(discId(i));
+    if(!selection.items.length){old?.remove();return;}
+    const signature=JSON.stringify([selection.title,selection.items.map(x=>[x.Id,x.Name,x.ImageTags?.Primary])]);
+    if(old?.dataset.signature===signature&&old.parentElement===target&&old.dataset.renderer==='native'){discPlace(target,old,i);discStatus.stage='rendered';return;}
+    const same=old?.dataset.signature===signature&&old.parentElement===target;
+    if(same&&Date.now()<Number(old.dataset.nativeRetry||0)){discPlace(target,old,i);return;}
+    const native=discNative(target,selection.items,ctx,selection.title);
+    if(same&&!native){old.dataset.nativeRetry=String(Date.now()+3000);discPlace(target,old,i);return;}
+    const row=discMark(native||discFallback(target,selection.items,ctx,selection.title),i);row.dataset.signature=signature;row.dataset.nativeRetry=String(Date.now()+3000);
+    if(old?.parentElement===target)old.replaceWith(row);else{old?.remove();discPlace(target,row,i);}
+    discPlace(target,row,i);discStatus.stage='rendered';discStatus.count=selection.items.length;
+    if(native){const track=row.querySelector('.itemsContainer');Promise.resolve().then(()=>track.refreshItems()).then(()=>{if(row.isConnected)row.querySelector('[is="emby-scroller"]')?.scroller?.reload();}).catch(()=>{if(!row.isConnected)return;const fallback=discMark(discFallback(target,selection.items,ctx,selection.title),i);fallback.dataset.signature=signature;fallback.dataset.nativeRetry=String(Date.now()+3000);row.replaceWith(fallback);});}
+  }
   function discRender(target,ctx,selection){
     if(!target||container()!==target||getContext()?.key!==ctx.key||!target.querySelector('#'+SECTION))return;
-    const old=document.getElementById(DISC);
-    if(!selection.items.length){old?.remove();discStatus.stage='empty';return;}
-    const signature=JSON.stringify([selection.title,selection.items.map(x=>[x.Id,x.Name,x.ImageTags?.Primary])]);
-    if(old?.dataset.signature===signature&&old.parentElement===target&&old.dataset.renderer==='native'){discPlace(target,old);discStatus.stage='rendered';return;}
-    const same=old?.dataset.signature===signature&&old.parentElement===target;
-    if(same&&Date.now()<Number(old.dataset.nativeRetry||0)){discPlace(target,old);return;}
-    const native=discNative(target,selection.items,ctx,selection.title);
-    if(same&&!native){old.dataset.nativeRetry=String(Date.now()+3000);discPlace(target,old);return;}
-    const row=native||discFallback(target,selection.items,ctx,selection.title);row.dataset.signature=signature;row.dataset.nativeRetry=String(Date.now()+3000);
-    if(old?.parentElement===target)old.replaceWith(row);else{old?.remove();discPlace(target,row);}
-    discPlace(target,row);discStatus.stage='rendered';discStatus.count=selection.items.length;
-    if(native){const track=row.querySelector('.itemsContainer');Promise.resolve().then(()=>track.refreshItems()).then(()=>{if(row.isConnected)row.querySelector('[is="emby-scroller"]')?.scroller?.reload();}).catch(()=>{if(!row.isConnected)return;const fallback=discFallback(target,selection.items,ctx,selection.title);fallback.dataset.signature=signature;fallback.dataset.nativeRetry=String(Date.now()+3000);row.replaceWith(fallback);});}
+    const rows=selection.rows.filter(r=>r.items.length);
+    rows.forEach((r,i)=>discRenderOne(target,ctx,r,i));
+    target.querySelectorAll('[data-discover-row]').forEach(n=>{if(Number(n.dataset.discoverRow)>=rows.length)n.remove();});
+    discStatus.stage=rows.length?'rendered':'empty';discStatus.rows=rows.length;discStatus.count=rows.reduce((n,r)=>n+r.items.length,0);
+  }
+  function discNormalizeRows(rows){
+    const seen=new Set(),titles=new Set();
+    return rows.filter(r=>r&&typeof r.title==='string'&&Array.isArray(r.items)&&!titles.has(r.title)&&titles.add(r.title)).slice(0,3).map(r=>({title:r.title,items:normalize(r.items).filter(m=>!seen.has(m.Id.toLowerCase().replaceAll('-',''))&&seen.add(m.Id.toLowerCase().replaceAll('-','')))})).filter(r=>r.items.length);
   }
   async function discTick(){
     const ctx=getContext(),target=container(),key=ctx?.key||'';
-    if(key!==discKey){if(discKey)discClear();discKey=key;discCache=null;discPending=null;discRetry=0;discRestored=false;discRevalidate=false;document.getElementById(DISC)?.remove();}
-    if(!isHomeRoute())document.getElementById(DISC)?.remove();
+    if(key!==discKey){if(discKey)discClear();discKey=key;discCache=null;discPending=null;discRetry=0;discRestored=false;discRevalidate=false;discRemove();}
+    if(!isHomeRoute())discRemove();
     if(!ctx?.session||!hydrated)return;
     const clock=new Date(),offset=-clock.getTimezoneOffset();
     const day=[clock.getFullYear(),String(clock.getMonth()+1).padStart(2,'0'),String(clock.getDate()).padStart(2,'0')].join('-');
     if(!discRestored){discRestored=true;try{const saved=JSON.parse(sessionStorage.getItem(DISC_STORE)||'null');
-      if(storageKey&&saved?.key===storageKey&&saved.offset===offset&&saved.day===day&&Date.now()>=saved.time&&Date.now()-saved.time<DISC_TTL&&Array.isArray(saved.items)){discCache={...saved,items:normalize(saved.items)};discRevalidate=true;discStatus.cacheHit=true;}else if(saved)discClear();
+      if(storageKey&&saved?.key===storageKey&&saved.offset===offset&&saved.day===day&&Date.now()>=saved.time&&Date.now()-saved.time<DISC_TTL&&Array.isArray(saved.rows)){discCache={...saved,rows:discNormalizeRows(saved.rows)};discRevalidate=true;discStatus.cacheHit=true;}else if(saved)discClear();
     }catch{discClear();}}
     if(discCache&&(Date.now()-discCache.time>=DISC_TTL||discCache.offset!==offset||discCache.day!==day)){discCache=null;discClear();}
     if(target&&discCache)discRender(target,ctx,discCache);
     const fresh=discCache&&Date.now()-discCache.time<DISC_TTL&&discCache.offset===offset&&discCache.day===day;
     if(fresh&&!discRevalidate)return;
     if(document.hidden||/login|selectserver|startup/i.test(location.hash.split('?')[0])||discPending||Date.now()<discRetry)return;
-    if(target&&!discCache&&!document.getElementById(DISC)&&target.querySelector('#'+SECTION)){const loading=discFallback(target,[],ctx,'À découvrir',true);discPlace(target,loading);}
+    if(target&&!discCache&&!document.getElementById(DISC)&&target.querySelector('#'+SECTION)){for(let i=0;i<3;i++){const loading=discMark(discFallback(target,[],ctx,'À découvrir',true),i);discPlace(target,loading,i);}}
     const marker={};discPending=marker;discRevalidate=false;
     try{
       const url=new URL(ctx.endpoint);url.pathname=url.pathname.replace(/\/Items$/,'/Discover');url.searchParams.set('offsetMinutes',String(offset));
-      const response=await fetch(url,{headers:{Authorization:'MediaBrowser Client="Discover", Device="Browser", DeviceId="Top10-Web", Version="2.2.0", Token='+JSON.stringify(ctx.session)},cache:'no-store',redirect:'error'});
+      const response=await fetch(url,{headers:{Authorization:'MediaBrowser Client="Discover", Device="Browser", DeviceId="Top10-Web", Version="2.3.0", Token='+JSON.stringify(ctx.session)},cache:'no-store',redirect:'error'});
       if(key!==discKey||getContext()?.key!==key)return;
       if(!response.ok){const err=new Error('HTTP '+response.status);err.status=response.status;throw err;}
       const value=await response.json();if(key!==discKey||getContext()?.key!==key)return;
-      if(!Array.isArray(value.Items)||typeof value.Title!=='string')throw new Error('Invalid Discover response');
-      discCache={items:normalize(value.Items),title:value.Title,time:Date.now(),offset,day:value.Date||day};discRetry=0;
-      if(storageKey)try{const items=discCache.items.map(x=>({Id:x.Id,Type:x.Type,Name:x.Name,ServerId:x.ServerId,ImageTags:x.ImageTags?.Primary?{Primary:x.ImageTags.Primary}:undefined,PrimaryImageAspectRatio:x.PrimaryImageAspectRatio,ProductionYear:x.ProductionYear,MediaType:x.MediaType}));sessionStorage.setItem(DISC_STORE,JSON.stringify({...discCache,items,key:storageKey}));}catch{}
+      if(!Array.isArray(value.Rows))throw new Error('Invalid Discover response');
+      discCache={rows:discNormalizeRows(value.Rows.map(r=>({title:r.Title,items:r.Items}))),time:Date.now(),offset,day:value.Date||day};discRetry=0;
+      if(storageKey)try{const rows=discCache.rows.map(r=>({title:r.title,items:r.items.map(x=>({Id:x.Id,Type:x.Type,Name:x.Name,ServerId:x.ServerId,ImageTags:x.ImageTags?.Primary?{Primary:x.ImageTags.Primary}:undefined,PrimaryImageAspectRatio:x.PrimaryImageAspectRatio,ProductionYear:x.ProductionYear,MediaType:x.MediaType}))}));sessionStorage.setItem(DISC_STORE,JSON.stringify({...discCache,rows,key:storageKey}));}catch{}
       discRender(container(),ctx,discCache);
-    }catch(error){if(key===discKey){discRetry=Date.now()+15000;discRevalidate=true;discStatus.stage='api-error';if([401,403].includes(error.status)||!discCache||Date.now()-discCache.time>=DISC_TTL){discCache=null;discClear();document.getElementById(DISC)?.remove();}}}
+    }catch(error){if(key===discKey){discRetry=Date.now()+15000;discRevalidate=true;discStatus.stage='api-error';if([401,403].includes(error.status)||!discCache||Date.now()-discCache.time>=DISC_TTL){discCache=null;discClear();discRemove();}}}
     finally{if(discPending===marker)discPending=null;}
   }
 
