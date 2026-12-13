@@ -3,7 +3,7 @@
   const KEY = '__localTop10v1';
   if (window[KEY]) return;
   window[KEY] = true;
-  const diagnostics = window.__localTop10Status = { stage: 'script-loaded', version: '3.1.1.0' };
+  const diagnostics = window.__localTop10Status = { stage: 'script-loaded', version: '3.1.2.0' };
   const SECTION = 'local-top10-section', TTL = 60 * 1000, STORAGE = 'jellyfin-top10-v2', DISK_TTL = 2 * TTL;
   const css = `
     #${SECTION} { color: inherit; }
@@ -98,7 +98,7 @@
       const session=api.accessToken();
       if(session) {
         const url=ctx.endpoint;
-        const response=await fetch(url,{headers:{Authorization:'MediaBrowser Client="Top10", Device="Browser", DeviceId="Top10-Web", Version="3.1.1", Token='+JSON.stringify(session)},cache:'no-store',redirect:'error'});
+        const response=await fetch(url,{headers:{Authorization:'MediaBrowser Client="Top10", Device="Browser", DeviceId="Top10-Web", Version="3.1.2", Token='+JSON.stringify(session)},cache:'no-store',redirect:'error'});
         if(!response.ok) {const error=new Error('HTTP '+response.status);error.status=response.status;throw error;}
         return response.json();
       }
@@ -243,7 +243,7 @@
     try{
       const url=new URL(ctx.endpoint.href);url.pathname=url.pathname.replace('/Top10/Items','/DisplayPreferences/usersettings');url.search='';url.searchParams.set('userId',ctx.user);url.searchParams.set('client','emby');
       if(url.origin!==ctx.endpoint.origin||url.pathname!==ctx.endpoint.pathname.replace('/Top10/Items','/DisplayPreferences/usersettings'))throw new Error('Invalid preferences address');
-      const response=await fetch(url,{headers:{Authorization:'MediaBrowser Client="Uniflix Layout", Device="Browser", DeviceId="Top10-Web", Version="3.1.1", Token='+JSON.stringify(ctx.session)},cache:'no-store',redirect:'error'});
+      const response=await fetch(url,{headers:{Authorization:'MediaBrowser Client="Uniflix Layout", Device="Browser", DeviceId="Top10-Web", Version="3.1.2", Token='+JSON.stringify(ctx.session)},cache:'no-store',redirect:'error'});
       if(!response.ok)throw new Error('Preferences HTTP '+response.status);
       const value=await response.json();if(layoutKey!==key||getContext()?.key!==key)return;
       const prefs=value.CustomPrefs||{};
@@ -490,7 +490,7 @@
     const marker={};discPending=marker;discRevalidate=false;
     try{
       const url=new URL(ctx.endpoint);url.pathname=url.pathname.replace(/\/Items$/,'/Discover');url.searchParams.set('offsetMinutes',String(offset));
-      const response=await fetch(url,{headers:{Authorization:'MediaBrowser Client="Discover", Device="Browser", DeviceId="Top10-Web", Version="3.1.1", Token='+JSON.stringify(ctx.session)},cache:'no-store',redirect:'error'});
+      const response=await fetch(url,{headers:{Authorization:'MediaBrowser Client="Discover", Device="Browser", DeviceId="Top10-Web", Version="3.1.2", Token='+JSON.stringify(ctx.session)},cache:'no-store',redirect:'error'});
       if(key!==discKey||getContext()?.key!==key)return;
       if(!response.ok){const err=new Error('HTTP '+response.status);err.status=response.status;throw err;}
       const value=await response.json();if(key!==discKey||getContext()?.key!==key)return;

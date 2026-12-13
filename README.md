@@ -66,3 +66,7 @@ Admin Top 10 settings include ten default slots and an explicit, confirmed Apply
 ## 3.1.1 — Readable card titles
 
 Long film titles wrap within Top 10 native cards and Discover cards instead of scrolling or clipping. Carousel scrolling and native card widths stay unchanged. Admin controls also wrap long labels on narrow screens.
+
+## Plugin artwork (3.1.2.0)
+
+Uniflix suite artwork is built from `src/plugin.svg`, rendered to a 900×600 PNG, included in the ZIP and advertised by the repository manifest's `imageUrl`. The plugin's GUID and functionality are unchanged.
