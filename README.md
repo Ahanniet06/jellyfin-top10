@@ -34,3 +34,7 @@ Le workflow doit réussir avant qu'une URL d'installation soit utilisable. `mani
 ## 2.0.1 — stable section placement
 
 The ranking is inserted after the first native home section, excluding Featured and Top 10 itself. Updates replace the existing row in place, and the cold-load skeleton uses the same card footprint. The browser test inserts and removes a synthetic Featured banner to check ordering. An empty ranking may still shrink after loading; the real simultaneous plugins and third-party themes require further validation.
+
+## 2.1 — Uniflix Discover
+
+Une rangée de 16 films maximum, immédiatement sous le Top 10, sans nouveau dépôt ni clé API. La sélection est stable par utilisateur et par créneau de six heures (heure locale du navigateur), avec des thèmes saisonniers, horaires, genres déjà visionnés, décennies, notes et une sélection générique. Les films déjà vus sont exclus tant qu'il reste des films non vus. Les permissions Jellyfin sont réappliquées à chaque requête. Le navigateur conserve un cache de session de deux minutes, revalide au rechargement et évite les requêtes en onglet masqué. Les thèmes insuffisamment représentés sont ignorés. Les cartes natives sont utilisées lorsque compatibles, sinon un carrousel de secours. La première version ne dépend pas de l'actualité externe ni de données météo. La rubrique est incluse automatiquement dans Top 10 2.1.0.0 ; les applications TV natives ne sont pas couvertes.

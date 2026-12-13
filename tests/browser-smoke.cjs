@@ -20,6 +20,9 @@ async function req(path, method='GET', body, token) {
   await req('/Library/VirtualFolders?name=Top10%20Movies&collectionType=movies&refreshLibrary=false','POST',{LibraryOptions:{PathInfos:[{Path:'/media'}]}},login.AccessToken);
   const ranking=await req('/Top10/Items','GET',undefined,login.AccessToken);
   assert(Array.isArray(ranking.Items),'Authenticated ranking endpoint returns Items');
+  const discover=await req('/Top10/Discover?offsetMinutes=60','GET',undefined,login.AccessToken);
+  assert(Array.isArray(discover.Items)&&typeof discover.Title==='string','Authenticated Discover endpoint');
+  const forbidden=await fetch(base+'/Top10/Discover');assert([401,403].includes(forbidden.status),'Discover must require authentication');
   const configPath='/Plugins/f605f532-27bf-47b6-899b-5ca54c160a02/Configuration';
   const cfg=await req(configPath,'GET',undefined,login.AccessToken);
   assert.equal(cfg.MovieCount,10);
@@ -136,6 +139,18 @@ async function req(path, method='GET', body, token) {
     await page.evaluate(()=>document.getElementById('jellyfin-featured-banner').remove());
     assert(await ordered(),'Removing Featured must not change the Top 10 anchor');
     console.log('PASS: stable section order with late Featured insertion');
+    // Feed the real shipped browser renderer an authorized synthetic selection.
+    await page.route('**/Top10/Discover?*',async route=>{
+      const items=Array.from({length:8},(_,i)=>({Id:(i+1).toString(16).padStart(32,'0'),Type:'Movie',Name:'Discover fixture '+i,MediaType:'Video'}));
+      await route.fulfill({json:{Title:'Découverte de test',Items:items}});
+    });
+    await page.reload();
+    await page.locator('#local-discover-section .discover-card, #local-discover-section .portraitCard').first().waitFor({state:'visible',timeout:45000});
+    assert(await page.evaluate(()=>document.getElementById('local-top10-section')?.nextElementSibling?.id==='local-discover-section'),'Discover immediately follows Top 10');
+    assert.equal(await page.locator('#local-discover-section').count(),1);
+    assert.equal(await page.locator('#local-discover-section h2').textContent(),'Découverte de test');
+    await page.waitForFunction(()=>window.__localTop10Status?.stage==='rendered'&&Number.isFinite(window.__localTop10Status?.apiMs),{},{timeout:30000});
+    console.log('PASS: Discover row directly below Top 10');
     let rankingRequests=0;
     const countRankingRequest=r=>{if(new URL(r.url()).pathname.endsWith('/Top10/Items'))rankingRequests++;};
     page.on('request',countRankingRequest);

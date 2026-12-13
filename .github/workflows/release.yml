@@ -13,7 +13,7 @@ jobs:
   release:
     runs-on: ubuntu-latest
     env:
-      VERSION: 2.0.1.0
+      VERSION: 2.1.0.0
       ABI: 12.4.0.0
       JELLYFIN_VERSION: '12.4'
     steps:
@@ -68,13 +68,13 @@ jobs:
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" "dist/$asset" --clobber
           else
-            gh release create "$tag" "dist/$asset" --target "$GITHUB_SHA" --title "Top 10 $VERSION" --notes 'Stable section placement alongside Featured, with existing native rendering and caching.'
+            gh release create "$tag" "dist/$asset" --target "$GITHUB_SHA" --title "Top 10 $VERSION" --notes 'Uniflix Discover: rotating, permission-filtered personalized movie selection below Top 10.'
           fi
           python3 - <<'PY'
           import os, hashlib, json, datetime, pathlib
           v=os.environ['VERSION']; asset=f'Jellyfin.Plugin.Top10_{v}.zip'
           package=pathlib.Path('dist',asset)
-          manifest=[{'guid':'f605f532-27bf-47b6-899b-5ca54c160a02','name':'Top 10','description':'TMDB popularity, daily and weekly trending, and local movie rankings on Jellyfin Web.','overview':'Netflix-style weekly Top 10 on the home screen.','owner':os.environ['GITHUB_REPOSITORY_OWNER'],'category':'General','versions':[{'version':v,'targetAbi':os.environ['ABI'],'sourceUrl':f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases/download/v{v}/{asset}",'checksum':hashlib.md5(package.read_bytes()).hexdigest(),'timestamp':datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),'changelog':'Stable Top 10 placement after the first native section, loading footprint and compatibility with Featured insertion.'}]}]
+          manifest=[{'guid':'f605f532-27bf-47b6-899b-5ca54c160a02','name':'Top 10','description':'TMDB popularity, daily and weekly trending, and local movie rankings on Jellyfin Web.','overview':'Netflix-style weekly Top 10 on the home screen.','owner':os.environ['GITHUB_REPOSITORY_OWNER'],'category':'General','versions':[{'version':v,'targetAbi':os.environ['ABI'],'sourceUrl':f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases/download/v{v}/{asset}",'checksum':hashlib.md5(package.read_bytes()).hexdigest(),'timestamp':datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),'changelog':'Discover: rotating movie selection, session cache, native cards when available, immediately below Top 10.'}]}]
           previous=json.loads(pathlib.Path('manifest.json').read_text())
           if previous:
               manifest[0]['versions'] += [entry for entry in previous[0].get('versions',[]) if entry['version']!=v]

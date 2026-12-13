@@ -48,6 +48,16 @@ using(var mock=new HttpClient(new TrendingFixture(true))){
     try{await TrendingCore.ReadAsync(mock,"TrendingDay","fixture-token",new HashSet<int>{42},CancellationToken.None);throw new Exception("HTTP failure ignored");}
     catch(HttpRequestException){Check(true,"Trending HTTP failure rejected");}
 }
+
+var discoverMovies=Enumerable.Range(1,30).Select(i=>new DiscoverMovie(new Guid(i,0,0,new byte[8]),new[]{"Action"},2005,85,8,i<=5)).ToArray();
+var selected=DiscoverCore.Select(discoverMovies,u,now);
+Check(selected.Ids.Length==16&&selected.Ids.Distinct().Count()==16,"Discover returns unique cards");
+Check(selected.Ids.All(id=>discoverMovies.Any(m=>m.Id==id&&!m.Played)),"Discover excludes played films when unseen exist");
+Check(selected.Ids.SequenceEqual(DiscoverCore.Select(discoverMovies,u,now.AddMinutes(30)).Ids),"Discover stable within six-hour slot");
+Check(!selected.Ids.SequenceEqual(DiscoverCore.Select(discoverMovies,u,now.AddHours(6)).Ids),"Discover rotates by time slot");
+Check(DiscoverCore.Select(Array.Empty<DiscoverMovie>(),u,now).Ids.Length==0,"Discover handles empty libraries");
+Check(DiscoverCore.Select(discoverMovies.Select(m=>m with {Played=true}).ToArray(),u,now).Ids.Length==16,"Discover can revisit fully watched libraries");
+
 sealed class TrendingFixture(bool fail=false):HttpMessageHandler {
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage req,CancellationToken ct){
         if(req.RequestUri!.Host!="api.themoviedb.org"||req.Headers.Authorization?.Scheme!="Bearer"||req.Headers.Authorization.Parameter!="fixture-token")throw new Exception("Incorrect request");
