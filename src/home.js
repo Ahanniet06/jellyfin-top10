@@ -3,7 +3,7 @@
   const KEY = '__localTop10v1';
   if (window[KEY]) return;
   window[KEY] = true;
-  const diagnostics = window.__localTop10Status = { stage: 'script-loaded', version: '2.1.1.0' };
+  const diagnostics = window.__localTop10Status = { stage: 'script-loaded', version: '2.1.2.0' };
   const SECTION = 'local-top10-section', TTL = 60 * 1000, STORAGE = 'jellyfin-top10-v2', DISK_TTL = 2 * TTL;
   const css = `
     #${SECTION} { color: inherit; }
@@ -83,7 +83,7 @@
       const session=api.accessToken();
       if(session) {
         const url=ctx.endpoint;
-        const response=await fetch(url,{headers:{Authorization:'MediaBrowser Client="Top10", Device="Browser", DeviceId="Top10-Web", Version="2.1.1", Token='+JSON.stringify(session)},cache:'no-store',redirect:'error'});
+        const response=await fetch(url,{headers:{Authorization:'MediaBrowser Client="Top10", Device="Browser", DeviceId="Top10-Web", Version="2.1.2", Token='+JSON.stringify(session)},cache:'no-store',redirect:'error'});
         if(!response.ok) {const error=new Error('HTTP '+response.status);error.status=response.status;throw error;}
         return response.json();
       }
@@ -288,7 +288,7 @@
     else{
       const scroller=native?document.createElement('div',{is:'emby-scroller'}):el('div');
       if(native)scroller.setAttribute('is','emby-scroller');
-      scroller.className='padded-top-focusscale padded-bottom-focusscale';
+      scroller.classList.add('emby-scroller','padded-top-focusscale','padded-bottom-focusscale');
       scroller.setAttribute('data-centerfocus','true');
       if(!native){scroller.style.overflowX='auto';scroller.style.scrollbarWidth='none';}
       scroller.append(track);row.append(scroller);
@@ -377,7 +377,7 @@
     const marker={};discPending=marker;discRevalidate=false;
     try{
       const url=new URL(ctx.endpoint);url.pathname=url.pathname.replace(/\/Items$/,'/Discover');url.searchParams.set('offsetMinutes',String(offset));
-      const response=await fetch(url,{headers:{Authorization:'MediaBrowser Client="Discover", Device="Browser", DeviceId="Top10-Web", Version="2.1.1", Token='+JSON.stringify(ctx.session)},cache:'no-store',redirect:'error'});
+      const response=await fetch(url,{headers:{Authorization:'MediaBrowser Client="Discover", Device="Browser", DeviceId="Top10-Web", Version="2.1.2", Token='+JSON.stringify(ctx.session)},cache:'no-store',redirect:'error'});
       if(key!==discKey||getContext()?.key!==key)return;
       if(!response.ok){const err=new Error('HTTP '+response.status);err.status=response.status;throw err;}
       const value=await response.json();if(key!==discKey||getContext()?.key!==key)return;

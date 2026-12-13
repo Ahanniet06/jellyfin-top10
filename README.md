@@ -42,3 +42,7 @@ Une rangée de 16 films maximum, immédiatement sous le Top 10, sans nouveau dé
 ## 2.1.1 — Discover native cards
 
 Discover accepts overflowPortraitCard as well as portraitCard and mixedPortraitCard from Jellyfin's native renderer. The fallback uses Jellyfin's standard card classes and portrait padding instead of fixed dimensions. Generic theme CSS controls card dimensions, corners and text. Native renderer discovery is retried when the home finishes loading. Browser CI checks generic width and border-radius overrides; third-party themes and every Jellyfin Web layout are not exhaustively tested. Top 10 numbered posters remain unchanged.
+
+## 2.1.2 — Discover horizontal alignment
+
+Preserves the native `emby-scroller` class on both the native and fallback Discover scroller. This class supplies the standard responsive left/right page gutters; no fixed pixel margin is introduced. CI checks the horizontal gutters against the section heading.

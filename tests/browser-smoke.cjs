@@ -150,6 +150,19 @@ async function req(path, method='GET', body, token) {
     assert.equal(await page.locator('#local-discover-section').count(),1);
     assert.equal(await page.locator('#local-discover-section h2').textContent(),'Découverte de test');
     await page.waitForFunction(()=>window.__localTop10Status?.stage==='rendered'&&Number.isFinite(window.__localTop10Status?.apiMs),{},{timeout:30000});
+    const gutter=await page.evaluate(()=>{
+      const row=document.getElementById('local-discover-section');
+      const heading=row.querySelector('.sectionTitleContainer');
+      const track=row.querySelector('.itemsContainer');
+      const scroll=track.closest('.emby-scroller');
+      const host=scroll||track;
+      const style=getComputedStyle(host),titleStyle=getComputedStyle(heading);
+      return {scroll:!!scroll,wrap:track.classList.contains('vertical-wrap'),left:parseFloat(style.paddingLeft),right:parseFloat(style.paddingRight),titleLeft:parseFloat(titleStyle.paddingLeft)};
+    });
+    assert(gutter.scroll||gutter.wrap,'Discover must use native scroller or wrapped row');
+    assert(gutter.left>0&&gutter.right>0,'Discover must retain native horizontal gutters: '+JSON.stringify(gutter));
+    assert(Math.abs(gutter.left-gutter.titleLeft)<3,'Discover scroller left gutter must match section heading: '+JSON.stringify(gutter));
+    console.log('PASS: native Discover horizontal gutters',gutter);
     // Assert the actual card DOM responds to generic Jellyfin CSS without Discover selectors.
     const cardGeometry=await page.evaluate(()=>{
       const row=document.getElementById('local-discover-section'),card=row.querySelector('.card[data-id]');
