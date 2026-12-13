@@ -46,3 +46,7 @@ Discover accepts overflowPortraitCard as well as portraitCard and mixedPortraitC
 ## 2.1.2 — Discover horizontal alignment
 
 Preserves the native `emby-scroller` class on both the native and fallback Discover scroller. This class supplies the standard responsive left/right page gutters; no fixed pixel margin is introduced. CI checks the horizontal gutters against the section heading.
+
+## 2.2 — Daily Discover
+
+One editorial row per user and local calendar day (midnight in the browser's timezone). Up to 16 films; generated categories from actors, directors, production countries, genres, years and decades; keyword themes, ratings, runtime, seasonal events and viewing history. Themes require up to six eligible films. The selection is persisted per user in `discover-history` under Jellyfin's data directory, with 30 dates retained; the last 14 titles and seven days of film IDs are avoided when alternatives exist. Current library permissions are reapplied on every response. Newly watched movies can remain in the current day's locked selection until tomorrow. Missing metadata limits the possible themes; no external TMDB calls, awards, birthdays or film-similarity engine. Existing native card styling and scroller gutters are unchanged.

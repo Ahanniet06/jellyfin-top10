@@ -3,7 +3,7 @@
   const KEY = '__localTop10v1';
   if (window[KEY]) return;
   window[KEY] = true;
-  const diagnostics = window.__localTop10Status = { stage: 'script-loaded', version: '2.1.2.0' };
+  const diagnostics = window.__localTop10Status = { stage: 'script-loaded', version: '2.2.0.0' };
   const SECTION = 'local-top10-section', TTL = 60 * 1000, STORAGE = 'jellyfin-top10-v2', DISK_TTL = 2 * TTL;
   const css = `
     #${SECTION} { color: inherit; }
@@ -83,7 +83,7 @@
       const session=api.accessToken();
       if(session) {
         const url=ctx.endpoint;
-        const response=await fetch(url,{headers:{Authorization:'MediaBrowser Client="Top10", Device="Browser", DeviceId="Top10-Web", Version="2.1.2", Token='+JSON.stringify(session)},cache:'no-store',redirect:'error'});
+        const response=await fetch(url,{headers:{Authorization:'MediaBrowser Client="Top10", Device="Browser", DeviceId="Top10-Web", Version="2.2.0", Token='+JSON.stringify(session)},cache:'no-store',redirect:'error'});
         if(!response.ok) {const error=new Error('HTTP '+response.status);error.status=response.status;throw error;}
         return response.json();
       }
@@ -254,7 +254,7 @@
   function invalidate(purge=true){generation++;cache=null;pending=null;retryAt=0;hydrated=false;hydration=null;storageKey=null;revalidate=false;if(purge)clearStorage();document.getElementById(SECTION)?.remove();}
 
   // Discover shares the authenticated session and the Top 10 placement lifecycle.
-  const DISC='local-discover-section', DISC_STORE='jellyfin-discover-v1', DISC_TTL=120000;
+  const DISC='local-discover-section', DISC_STORE='jellyfin-discover-v2', DISC_TTL=120000;
   const discStatus=window.__localDiscoverStatus={stage:'idle'};
   let discKey='',discCache=null,discPending=null,discRetry=0,discRestored=false,discRevalidate=false;
   function discClear(){try{sessionStorage.removeItem(DISC_STORE);}catch{}}
@@ -364,25 +364,26 @@
     if(key!==discKey){if(discKey)discClear();discKey=key;discCache=null;discPending=null;discRetry=0;discRestored=false;discRevalidate=false;document.getElementById(DISC)?.remove();}
     if(!isHomeRoute())document.getElementById(DISC)?.remove();
     if(!ctx?.session||!hydrated)return;
-    const offset=-new Date().getTimezoneOffset();
+    const clock=new Date(),offset=-clock.getTimezoneOffset();
+    const day=[clock.getFullYear(),String(clock.getMonth()+1).padStart(2,'0'),String(clock.getDate()).padStart(2,'0')].join('-');
     if(!discRestored){discRestored=true;try{const saved=JSON.parse(sessionStorage.getItem(DISC_STORE)||'null');
-      if(storageKey&&saved?.key===storageKey&&saved.offset===offset&&Date.now()>=saved.time&&Date.now()-saved.time<DISC_TTL&&Array.isArray(saved.items)){discCache={...saved,items:normalize(saved.items)};discRevalidate=true;discStatus.cacheHit=true;}else if(saved)discClear();
+      if(storageKey&&saved?.key===storageKey&&saved.offset===offset&&saved.day===day&&Date.now()>=saved.time&&Date.now()-saved.time<DISC_TTL&&Array.isArray(saved.items)){discCache={...saved,items:normalize(saved.items)};discRevalidate=true;discStatus.cacheHit=true;}else if(saved)discClear();
     }catch{discClear();}}
-    if(discCache&&(Date.now()-discCache.time>=DISC_TTL||discCache.offset!==offset)){discCache=null;discClear();}
+    if(discCache&&(Date.now()-discCache.time>=DISC_TTL||discCache.offset!==offset||discCache.day!==day)){discCache=null;discClear();}
     if(target&&discCache)discRender(target,ctx,discCache);
-    const fresh=discCache&&Date.now()-discCache.time<DISC_TTL&&discCache.offset===offset;
+    const fresh=discCache&&Date.now()-discCache.time<DISC_TTL&&discCache.offset===offset&&discCache.day===day;
     if(fresh&&!discRevalidate)return;
     if(document.hidden||/login|selectserver|startup/i.test(location.hash.split('?')[0])||discPending||Date.now()<discRetry)return;
     if(target&&!discCache&&!document.getElementById(DISC)&&target.querySelector('#'+SECTION)){const loading=discFallback(target,[],ctx,'À découvrir',true);discPlace(target,loading);}
     const marker={};discPending=marker;discRevalidate=false;
     try{
       const url=new URL(ctx.endpoint);url.pathname=url.pathname.replace(/\/Items$/,'/Discover');url.searchParams.set('offsetMinutes',String(offset));
-      const response=await fetch(url,{headers:{Authorization:'MediaBrowser Client="Discover", Device="Browser", DeviceId="Top10-Web", Version="2.1.2", Token='+JSON.stringify(ctx.session)},cache:'no-store',redirect:'error'});
+      const response=await fetch(url,{headers:{Authorization:'MediaBrowser Client="Discover", Device="Browser", DeviceId="Top10-Web", Version="2.2.0", Token='+JSON.stringify(ctx.session)},cache:'no-store',redirect:'error'});
       if(key!==discKey||getContext()?.key!==key)return;
       if(!response.ok){const err=new Error('HTTP '+response.status);err.status=response.status;throw err;}
       const value=await response.json();if(key!==discKey||getContext()?.key!==key)return;
       if(!Array.isArray(value.Items)||typeof value.Title!=='string')throw new Error('Invalid Discover response');
-      discCache={items:normalize(value.Items),title:value.Title,time:Date.now(),offset};discRetry=0;
+      discCache={items:normalize(value.Items),title:value.Title,time:Date.now(),offset,day:value.Date||day};discRetry=0;
       if(storageKey)try{const items=discCache.items.map(x=>({Id:x.Id,Type:x.Type,Name:x.Name,ServerId:x.ServerId,ImageTags:x.ImageTags?.Primary?{Primary:x.ImageTags.Primary}:undefined,PrimaryImageAspectRatio:x.PrimaryImageAspectRatio,ProductionYear:x.ProductionYear,MediaType:x.MediaType}));sessionStorage.setItem(DISC_STORE,JSON.stringify({...discCache,items,key:storageKey}));}catch{}
       discRender(container(),ctx,discCache);
     }catch(error){if(key===discKey){discRetry=Date.now()+15000;discRevalidate=true;discStatus.stage='api-error';if([401,403].includes(error.status)||!discCache||Date.now()-discCache.time>=DISC_TTL){discCache=null;discClear();document.getElementById(DISC)?.remove();}}}

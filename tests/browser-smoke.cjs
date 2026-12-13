@@ -21,7 +21,7 @@ async function req(path, method='GET', body, token) {
   const ranking=await req('/Top10/Items','GET',undefined,login.AccessToken);
   assert(Array.isArray(ranking.Items),'Authenticated ranking endpoint returns Items');
   const discover=await req('/Top10/Discover?offsetMinutes=60','GET',undefined,login.AccessToken);
-  assert(Array.isArray(discover.Items)&&typeof discover.Title==='string','Authenticated Discover endpoint');
+  assert(Array.isArray(discover.Items)&&typeof discover.Title==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(discover.Date),'Authenticated daily Discover endpoint');
   const forbidden=await fetch(base+'/Top10/Discover');assert([401,403].includes(forbidden.status),'Discover must require authentication');
   const configPath='/Plugins/f605f532-27bf-47b6-899b-5ca54c160a02/Configuration';
   const cfg=await req(configPath,'GET',undefined,login.AccessToken);

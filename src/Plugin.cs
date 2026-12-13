@@ -30,6 +30,7 @@ public sealed class Registrator : IPluginServiceRegistrator
     public void RegisterServices(IServiceCollection services, IServerApplicationHost applicationHost)
     {
         services.AddSingleton<RankingStore>();
+        services.AddSingleton<DiscoverHistory>();
         services.AddSingleton<PopularityService>();
         services.AddHostedService<PopularityService>(sp => sp.GetRequiredService<PopularityService>());
         services.AddHostedService<PlaybackTracker>();

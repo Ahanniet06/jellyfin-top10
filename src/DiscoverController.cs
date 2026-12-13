@@ -8,7 +8,7 @@ namespace Jellyfin.Plugin.Top10;
 
 [ApiController]
 [Route("Top10/Discover")]
-public sealed class DiscoverController(IUserManager users, ILibraryManager library, IDtoService dto) : ControllerBase
+public sealed class DiscoverController(IUserManager users, ILibraryManager library, IDtoService dto, DiscoverHistory history) : ControllerBase
 {
     [Authorize]
     [HttpGet]
@@ -24,13 +24,28 @@ public sealed class DiscoverController(IUserManager users, ILibraryManager libra
             CollapseBoxSetItems=false,GroupByPresentationUniqueKey=false,DtoOptions=options
         };
         var root=library.GetUserRootFolder();
-        var allowed=root.GetItems(Query()).Items.Where(x=>x.IsVisible(user)).DistinctBy(x=>x.Id).ToDictionary(x=>x.Id);
-        var playedQuery=Query();playedQuery.IsPlayed=true;
-        var played=root.GetItems(playedQuery).Items.Select(x=>x.Id).ToHashSet();
-        var movies=allowed.Values.Select(x=>new DiscoverMovie(x.Id,x.Genres?.ToArray()??Array.Empty<string>(),
-            x.ProductionYear??0,(x.RunTimeTicks??0)/TimeSpan.TicksPerMinute,x.CommunityRating??0,played.Contains(x.Id))).ToArray();
         var now=DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromMinutes(Math.Clamp(offsetMinutes,-840,840)));
-        var selection=DiscoverCore.Select(movies,id,now);
-        return Ok(new {selection.Title,Items=dto.GetBaseItemDtos(selection.Ids.Select(i=>allowed[i]).ToArray(),options,user)});
+        var day=DiscoverCore.Day(now);
+        var selection=history.GetOrCreate(id,day,previous=>{
+            var allowed=root.GetItems(Query()).Items.Where(x=>x.IsVisible(user)).DistinctBy(x=>x.Id).ToDictionary(x=>x.Id);
+            var playedQuery=Query();playedQuery.IsPlayed=true;
+            var played=root.GetItems(playedQuery).Items.Select(x=>x.Id).ToHashSet();
+            // Batch queries to avoid a per-movie database round trip and large SQL parameter sets.
+            var people=allowed.Keys.Chunk(200).SelectMany(batch=>library.GetPeopleByItems(batch)).ToDictionary(x=>x.Key,x=>x.Value);
+            var movies=allowed.Values.Select(x=>{
+                var cast=people.TryGetValue(x.Id,out var list)?list:Array.Empty<PersonInfo>();
+                return new DiscoverMovie(x.Id,x.Genres?.ToArray()??Array.Empty<string>(),
+                    x.ProductionYear??0,(x.RunTimeTicks??0)/TimeSpan.TicksPerMinute,x.CommunityRating??0,played.Contains(x.Id),
+                    cast.Where(p=>p.Type.ToString()=="Actor").Select(p=>p.Name).ToArray(),
+                    cast.Where(p=>p.Type.ToString()=="Director").Select(p=>p.Name).ToArray(),
+                    x.ProductionLocations?.ToArray(),x.Tags?.ToArray(),x.PremiereDate);
+            }).ToArray();
+            return DiscoverCore.Select(movies,id,now,history:previous);
+        });
+        // Stored IDs never bypass current Jellyfin permissions.
+        if(selection.Ids.Length==0)return Ok(new {selection.Title,Date=day,Items=Array.Empty<object>()});
+        var selectedQuery=Query();selectedQuery.ItemIds=selection.Ids;
+        var visible=root.GetItems(selectedQuery).Items.Where(x=>x.IsVisible(user)).DistinctBy(x=>x.Id).ToDictionary(x=>x.Id);
+        return Ok(new {selection.Title,Date=day,Items=dto.GetBaseItemDtos(selection.Ids.Where(visible.ContainsKey).Select(i=>visible[i]).ToArray(),options,user)});
     }
 }

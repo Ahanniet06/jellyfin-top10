@@ -53,8 +53,16 @@ var discoverMovies=Enumerable.Range(1,30).Select(i=>new DiscoverMovie(new Guid(i
 var selected=DiscoverCore.Select(discoverMovies,u,now);
 Check(selected.Ids.Length==16&&selected.Ids.Distinct().Count()==16,"Discover returns unique cards");
 Check(selected.Ids.All(id=>discoverMovies.Any(m=>m.Id==id&&!m.Played)),"Discover excludes played films when unseen exist");
-Check(selected.Ids.SequenceEqual(DiscoverCore.Select(discoverMovies,u,now.AddMinutes(30)).Ids),"Discover stable within six-hour slot");
-Check(!selected.Ids.SequenceEqual(DiscoverCore.Select(discoverMovies,u,now.AddHours(6)).Ids),"Discover rotates by time slot");
+Check(selected.Ids.SequenceEqual(DiscoverCore.Select(discoverMovies,u,now.AddHours(6)).Ids),"Discover stable throughout the local day");
+var past=new[]{new DiscoverDay(DiscoverCore.Day(now),selected)};
+var tomorrow=DiscoverCore.Select(discoverMovies,u,now.AddDays(1),history:past);
+Check(tomorrow.Title!=selected.Title,"Discover rotates away from yesterday's title");
+Check(!selected.Ids.SequenceEqual(tomorrow.Ids),"Discover rotates film order by local day");
+var actorMovies=Enumerable.Range(1,12).Select(i=>new DiscoverMovie(new Guid(i,0,0,new byte[8]),Array.Empty<string>(),0,0,0,false,new[]{"Example Actor"})).ToArray();
+var genericHistory=new[]{new DiscoverDay(DiscoverCore.Day(now.AddDays(-1)),new DiscoverSelection("À découvrir aujourd'hui",Array.Empty<Guid>()))};
+Check(DiscoverCore.Select(actorMovies,u,now,history:genericHistory).Title=="Une soirée avec Example Actor","Actor categories are generated from catalog metadata");
+var seasonal=discoverMovies.Select(m=>m with {Tags=new[]{"Christmas"}}).ToArray();
+Check(DiscoverCore.Select(seasonal,u,new DateTimeOffset(2026,12,25,12,0,0,TimeSpan.Zero)).Title=="La magie de Noël","Christmas special has priority on Christmas Day");
 Check(DiscoverCore.Select(Array.Empty<DiscoverMovie>(),u,now).Ids.Length==0,"Discover handles empty libraries");
 Check(DiscoverCore.Select(discoverMovies.Select(m=>m with {Played=true}).ToArray(),u,now).Ids.Length==16,"Discover can revisit fully watched libraries");
 
