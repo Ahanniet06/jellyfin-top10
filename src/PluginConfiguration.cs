@@ -7,6 +7,8 @@ public sealed class PluginConfiguration : BasePluginConfiguration
     public string Source { get; set; } = "TMDB";
     public bool AutoRefresh { get; set; } = true;
     public int RefreshHourUtc { get; set; } = 9;
+    public string[] HomeOrder { get; set; } = new[] {"smalllibrarytiles","uniflix-top10","uniflix-discover1","uniflix-discover2","uniflix-discover3","resume","nextup","latestmedia","none","none"};
+    public long HomeRevision { get; set; }
     public static PluginConfiguration Current => Plugin.Instance?.Configuration ?? new();
     public int Limit => Math.Clamp(MovieCount, 5, 50);
     public string Heading => string.IsNullOrWhiteSpace(Title) ? Source switch {

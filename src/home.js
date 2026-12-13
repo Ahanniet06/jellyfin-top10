@@ -3,7 +3,7 @@
   const KEY = '__localTop10v1';
   if (window[KEY]) return;
   window[KEY] = true;
-  const diagnostics = window.__localTop10Status = { stage: 'script-loaded', version: '3.0.0.0' };
+  const diagnostics = window.__localTop10Status = { stage: 'script-loaded', version: '3.1.0.0' };
   const SECTION = 'local-top10-section', TTL = 60 * 1000, STORAGE = 'jellyfin-top10-v2', DISK_TTL = 2 * TTL;
   const css = `
     #${SECTION} { color: inherit; }
@@ -84,7 +84,7 @@
       const session=api.accessToken();
       if(session) {
         const url=ctx.endpoint;
-        const response=await fetch(url,{headers:{Authorization:'MediaBrowser Client="Top10", Device="Browser", DeviceId="Top10-Web", Version="3.0.0", Token='+JSON.stringify(session)},cache:'no-store',redirect:'error'});
+        const response=await fetch(url,{headers:{Authorization:'MediaBrowser Client="Top10", Device="Browser", DeviceId="Top10-Web", Version="3.1.0", Token='+JSON.stringify(session)},cache:'no-store',redirect:'error'});
         if(!response.ok) {const error=new Error('HTTP '+response.status);error.status=response.status;throw error;}
         return response.json();
       }
@@ -201,7 +201,13 @@
       if(!Array.from(select.options).some(o=>o.value==='uniflix-clear')){
         const opt=el('option','',none?.textContent||'Aucun');opt.value='uniflix-clear';opt.hidden=true;select.append(opt);
       }
-      if(!layoutDraft.has(select)&&layoutValues.has(layout.slots[i])&&select.value!==layout.slots[i])select.value=layout.slots[i];
+      if(!layoutDraft.has(select)){
+        const value=layout.slots[i]||layout.native[i];
+        const option=Array.from(select.options).find(o=>o.value===value);
+        const defaultTypes=['smalllibrarytiles','resume','resumeaudio','resumebook','livetv','nextup','latestmedia','none','none','none'];
+        if(option){if(select.value!==value)select.value=value;}
+        else if(value===defaultTypes[i]&&Array.from(select.options).some(o=>o.value===''))select.value='';
+      }
     }
   }
   document.addEventListener('change',e=>{
@@ -223,11 +229,11 @@
     try{
       const url=new URL(ctx.endpoint.href);url.pathname=url.pathname.replace('/Top10/Items','/DisplayPreferences/usersettings');url.search='';url.searchParams.set('userId',ctx.user);url.searchParams.set('client','emby');
       if(url.origin!==ctx.endpoint.origin||url.pathname!==ctx.endpoint.pathname.replace('/Top10/Items','/DisplayPreferences/usersettings'))throw new Error('Invalid preferences address');
-      const response=await fetch(url,{headers:{Authorization:'MediaBrowser Client="Uniflix Layout", Device="Browser", DeviceId="Top10-Web", Version="3.0.0", Token='+JSON.stringify(ctx.session)},cache:'no-store',redirect:'error'});
+      const response=await fetch(url,{headers:{Authorization:'MediaBrowser Client="Uniflix Layout", Device="Browser", DeviceId="Top10-Web", Version="3.1.0", Token='+JSON.stringify(ctx.session)},cache:'no-store',redirect:'error'});
       if(!response.ok)throw new Error('Preferences HTTP '+response.status);
       const value=await response.json();if(layoutKey!==key||getContext()?.key!==key)return;
       const prefs=value.CustomPrefs||{};
-      layout={enabled:prefs['uniflix-layout']==='1',slots:Array.from({length:10},(_,i)=>prefs['homesection'+i]==='none'&&layoutValues.has(prefs['uniflix-section-'+i])?prefs['uniflix-section-'+i]:null)};
+      layout={enabled:prefs['uniflix-layout']==='1',native:Array.from({length:10},(_,i)=>prefs['homesection'+i]),slots:Array.from({length:10},(_,i)=>prefs['homesection'+i]==='none'&&layoutValues.has(prefs['uniflix-section-'+i])?prefs['uniflix-section-'+i]:null)};
       diagnostics.layout={enabled:layout.enabled,slots:layout.slots.slice()};delete diagnostics.layoutError;
       layoutNext=Date.now()+(form?3000:15000);layoutSettings(layoutForm());schedule();
     }catch(error){if(layoutKey===key){diagnostics.layoutError=String(error?.message||error);layoutNext=Date.now()+5000;}}
@@ -470,7 +476,7 @@
     const marker={};discPending=marker;discRevalidate=false;
     try{
       const url=new URL(ctx.endpoint);url.pathname=url.pathname.replace(/\/Items$/,'/Discover');url.searchParams.set('offsetMinutes',String(offset));
-      const response=await fetch(url,{headers:{Authorization:'MediaBrowser Client="Discover", Device="Browser", DeviceId="Top10-Web", Version="3.0.0", Token='+JSON.stringify(ctx.session)},cache:'no-store',redirect:'error'});
+      const response=await fetch(url,{headers:{Authorization:'MediaBrowser Client="Discover", Device="Browser", DeviceId="Top10-Web", Version="3.1.0", Token='+JSON.stringify(ctx.session)},cache:'no-store',redirect:'error'});
       if(key!==discKey||getContext()?.key!==key)return;
       if(!response.ok){const err=new Error('HTTP '+response.status);err.status=response.status;throw err;}
       const value=await response.json();if(key!==discKey||getContext()?.key!==key)return;
@@ -486,6 +492,7 @@
   function schedule(){if(scheduled)return;scheduled=true;setTimeout(()=>{scheduled=false;layoutTick().catch(()=>{});tick();discTick().catch(()=>{});},16);}
   new MutationObserver(schedule).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['class','hidden','aria-hidden']});
   window.addEventListener('hashchange',schedule);
+  window.addEventListener('top10-home-layout-saved',()=>{layoutNext=0;schedule();});
   window.addEventListener('top10-settings-saved',()=>{invalidate();schedule();});
   document.addEventListener('visibilitychange',schedule);
   setInterval(schedule,1000);schedule();

@@ -58,3 +58,7 @@ Up to three consecutive native-style rows, 16 movies each, with distinct titles 
 ## 3.0 — Home section ordering
 
 The existing Home settings selectors include Top 10 and Discover 1–3. The native preference API stores the selected slots as custom preferences with safe None placeholders. The Web script renders the rows beside the matching native slots. Existing users keep the previous default placement until choosing a plugin section. Featured is not changed. Other clients without the injected Web script show the native None placeholders, not custom rows. Duplicate choices use the first configured slot. Choices are per user for the emby Web preference client.
+
+## 3.1 — Server default home order
+
+Admin Top 10 settings include ten default slots and an explicit, confirmed Apply to all button. Default users inherit changes; personalized accounts keep their order until a global reset. A persisted layout revision invalidates older custom orders on their next preference read; outdated preference writes cannot restore a previous revision. Users can personalize again after refreshing. Featured remains independent. Open clients should reload after an admin reset. Native clients without the injected Web script show only native sections.

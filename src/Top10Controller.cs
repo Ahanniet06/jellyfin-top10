@@ -11,6 +11,7 @@ namespace Jellyfin.Plugin.Top10;
 public sealed class Top10Controller(RankingStore store, PopularityService popularity, IUserManager users, ILibraryManager library, IDtoService dto) : ControllerBase
 {
     // Cache only global ranked IDs, never a user's authorization decision or DTOs.
+    private static readonly object SettingsLock = new();
     private static readonly object CandidateLock = new();
     private static PopularitySnapshot? cachedSnapshot;
     private static string? cachedSource;
@@ -95,10 +96,31 @@ public sealed class Top10Controller(RankingStore store, PopularityService popula
         if(TrendingCore.IsTrending(config.Source)&&(config.ClearTmdbToken||(!popularity.HasToken&&string.IsNullOrEmpty(newToken))))return BadRequest("TMDB read access token required for trending");
         if(config.ClearTmdbToken)popularity.SetToken("");
         else if(!string.IsNullOrEmpty(newToken))popularity.SetToken(newToken);
-        var previous=plugin.Configuration.Source;
-        plugin.UpdateConfiguration(new PluginConfiguration {Source=config.Source,MovieCount=config.MovieCount,Title=config.Title?.Trim()??"",AutoRefresh=config.AutoRefresh,RefreshHourUtc=config.RefreshHourUtc});
+        string previous;
+        lock(SettingsLock){
+            var existing=plugin.Configuration;previous=existing.Source;
+            plugin.UpdateConfiguration(new PluginConfiguration {Source=config.Source,MovieCount=config.MovieCount,Title=config.Title?.Trim()??"",AutoRefresh=config.AutoRefresh,RefreshHourUtc=config.RefreshHourUtc,HomeOrder=existing.HomeOrder,HomeRevision=existing.HomeRevision});
+        }
         if(config.Source!="Local"&&(changed||previous!=config.Source))popularity.QueueRefresh();
         return Ok(SettingsView());
+    }
+
+    public sealed class HomeLayoutInput { public string[]? Slots {get;set;} public bool ApplyToAll {get;set;} }
+    [Authorize(Policy = Policies.RequiresElevation)]
+    [HttpGet("HomeLayout")]
+    [ResponseCache(NoStore=true, Location=ResponseCacheLocation.None)]
+    public IActionResult HomeLayout(){var c=PluginConfiguration.Current;return Ok(new {Slots=HomeLayoutFilter.DefaultOrder(c),Revision=c.HomeRevision});}
+    [Authorize(Policy = Policies.RequiresElevation)]
+    [HttpPost("HomeLayout")]
+    public IActionResult SaveHomeLayout([FromBody] HomeLayoutInput input)
+    {
+        if(!HomeLayoutFilter.Valid(input.Slots))return BadRequest("Invalid home order");
+        var plugin=Plugin.Instance;if(plugin==null)return StatusCode(503);
+        lock(SettingsLock){
+            var c=plugin.Configuration;
+            plugin.UpdateConfiguration(new PluginConfiguration {Source=c.Source,MovieCount=c.MovieCount,Title=c.Title,AutoRefresh=c.AutoRefresh,RefreshHourUtc=c.RefreshHourUtc,HomeOrder=input.Slots!,HomeRevision=input.ApplyToAll?checked(c.HomeRevision+1):c.HomeRevision});
+            return HomeLayout();
+        }
     }
 
     [Authorize(Policy = Policies.RequiresElevation)]

@@ -125,7 +125,7 @@ async function req(path, method='GET', body, token) {
     // Simulate Featured arriving before native home sections, including after reload.
     const ordered=()=>page.evaluate(()=>{
       const row=document.getElementById('local-top10-section'),host=row?.parentElement;
-      const native=host&&Array.from(host.children).find(x=>x.id!=='local-top10-section'&&x.id!=='jellyfin-featured-banner'&&x.classList.contains('verticalSection'));
+      const native=host?.querySelector(':scope > .section1');
       return !!native&&native.nextElementSibling===row;
     });
     assert(await ordered(),'Top 10 must follow the first native section');
@@ -147,9 +147,9 @@ async function req(path, method='GET', body, token) {
     });
     await page.reload();
     await page.locator('#local-discover-section .card[data-id]').first().waitFor({state:'visible',timeout:45000});
-    assert(await page.evaluate(()=>document.getElementById('local-top10-section')?.nextElementSibling?.id==='local-discover-section'),'Discover immediately follows Top 10');
+    assert(await page.evaluate(()=>document.querySelector('#homeTab .homeSectionsContainer > .section2')?.nextElementSibling?.id==='local-discover-section'),'Discover immediately follows Top 10');
     assert.equal(await page.locator('[data-discover-row]').count(),3);
-    assert(await page.evaluate(()=>{const a=document.getElementById('local-discover-section');return a.nextElementSibling?.id==='local-discover-section-2'&&a.nextElementSibling.nextElementSibling?.id==='local-discover-section-3';}),'Discover rows are consecutive');
+    assert(await page.evaluate(()=>{return document.querySelector('#homeTab .homeSectionsContainer > .section3')?.nextElementSibling?.id==='local-discover-section-2'&&document.querySelector('#homeTab .homeSectionsContainer > .section4')?.nextElementSibling?.id==='local-discover-section-3';}),'Discover rows are consecutive');
     assert.equal(await page.locator('#local-discover-section h2').textContent(),'Découverte de test');
     await page.waitForFunction(()=>window.__localTop10Status?.stage==='rendered'&&Number.isFinite(window.__localTop10Status?.apiMs),{},{timeout:30000});
     const gutter=await page.evaluate(()=>{
@@ -195,6 +195,23 @@ async function req(path, method='GET', body, token) {
     await page.waitForFunction(()=>document.querySelector('#homeTab .homeSectionsContainer > .section3')?.nextElementSibling?.id==='local-top10-section'&&document.querySelector('#local-discover-section')?.querySelector('.card[data-id]'),{},{timeout:45000});
     assert.equal(await page.locator('#local-discover-section-2').count(),0);
     console.log('PASS: individual Discover row disabled via native preferences');
+    const customOrder=['smalllibrarytiles','uniflix-top10','resume','uniflix-discover3','uniflix-discover1','uniflix-discover2','latestmedia','nextup','none','none'];
+    const previousLayout=await req(prefPath,'GET',undefined,login.AccessToken);
+    assert.equal(previousLayout.CustomPrefs['uniflix-mode'],'personal');
+    const original=await req('/Top10/HomeLayout','GET',undefined,login.AccessToken);
+    await req('/Top10/HomeLayout','POST',{Slots:customOrder,ApplyToAll:false},login.AccessToken);
+    assert.equal((await req(prefPath,'GET',undefined,login.AccessToken)).CustomPrefs['uniflix-section-3'],'uniflix-top10','Personalized account unaffected by default edit');
+    const applied=await req('/Top10/HomeLayout','POST',{Slots:customOrder,ApplyToAll:true},login.AccessToken);
+    assert.equal(applied.Revision,original.Revision+1);
+    const reset=await req(prefPath,'GET',undefined,login.AccessToken);
+    assert.equal(reset.CustomPrefs['uniflix-mode'],'default');assert.equal(reset.CustomPrefs['uniflix-section-1'],'uniflix-top10');
+    assert.equal(reset.CustomPrefs.homesection2,'resume');
+    await req(prefPath,'POST',previousLayout,login.AccessToken);
+    assert.equal((await req(prefPath,'GET',undefined,login.AccessToken)).CustomPrefs['uniflix-section-1'],'uniflix-top10','Stale preferences cannot undo global reset');
+    await page.reload();
+    await page.waitForFunction(()=>document.querySelector('#homeTab .homeSectionsContainer > .section1')?.nextElementSibling?.id==='local-top10-section'&&document.querySelector('#homeTab .homeSectionsContainer > .section3')?.nextElementSibling?.id==='local-discover-section-3',{},{timeout:45000});
+    console.log('PASS: global reset replaces personal order; default edit does not');
+
     let rankingRequests=0;
     const countRankingRequest=r=>{if(new URL(r.url()).pathname.endsWith('/Top10/Items'))rankingRequests++;};
     page.on('request',countRankingRequest);

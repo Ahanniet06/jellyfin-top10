@@ -14,6 +14,12 @@
 <div class="inputContainer"><label for="top10Hour">Heure d'actualisation UTC de la popularité (8 à 23)</label><input is="emby-input" id="top10Hour" type="number" min="8" max="23" required><div class="fieldDescription">9 h UTC = 10 h en France en hiver, 11 h en été.</div></div>
 <button is="emby-button" type="submit" class="raised button-submit block">Enregistrer</button>
 </form>
+<h2>Ordre de l’accueil</h2>
+<p>Choisis les dix sections par défaut. Les comptes qui ont déjà personnalisé leur accueil conservent leurs choix, sauf si tu appliques cet ordre à tous. Le bandeau À la une est indépendant.</p>
+<div id="top10HomeSlots"></div>
+<button is="emby-button" type="button" class="raised block" id="top10HomeSave" disabled>Enregistrer l’ordre par défaut</button>
+<button is="emby-button" type="button" class="raised block" id="top10HomeApply" disabled>Appliquer cet ordre à tous les utilisateurs</button>
+<p id="top10HomeMessage" role="status" aria-live="polite"></p>
 <h2>Actualisation TMDB</h2>
 <p>Le classement de chaque source est conservé séparément si son actualisation échoue. Les tendances parcourent au maximum 30 pages TMDB ; seuls les films présents dans la médiathèque sont affichés, même si le nombre demandé n'est pas atteint.</p>
 <button is="emby-button" type="button" class="raised block" id="top10Refresh">Actualiser maintenant</button>
@@ -56,6 +62,26 @@ async function load(){
  try{const c=await request('Top10/Settings');f('top10Source').value=c.Source||'TMDB';f('top10Count').value=c.MovieCount||10;f('top10Title').value=c.Title||'';f('top10Auto').checked=c.AutoRefresh!==false;f('top10Hour').value=c.RefreshHourUtc||9;hasToken=!!c.HasTmdbToken;tokenStatus();loaded=true;disable(false);await updateStatus();}
  catch{msg.textContent='Impossible de charger les paramètres.';}finally{loading=false;}
 }
+const homeSlots=f('top10HomeSlots'),homeSave=f('top10HomeSave'),homeApply=f('top10HomeApply'),homeMessage=f('top10HomeMessage');
+const homeChoices=[['smalllibrarytiles','Mes médias'],['librarybuttons','Mes médias (petit)'],['resume','Continuer à regarder'],['resumeaudio','Continuer à écouter'],['resumebook','Continuer à lire'],['latestmedia','Médias récemment ajoutés'],['nextup','À suivre'],['livetv','TV en direct'],['activerecordings','Enregistrements actifs'],['uniflix-top10','Top 10'],['uniflix-discover1','Discover 1'],['uniflix-discover2','Discover 2'],['uniflix-discover3','Discover 3'],['none','Aucun']];
+async function loadHome(){
+ try{const c=await request('Top10/HomeLayout');homeSlots.replaceChildren();
+ c.Slots.forEach((value,i)=>{const box=document.createElement('div');box.className='selectContainer';const label=document.createElement('label');label.textContent='Section '+(i+1);label.htmlFor='top10HomeSection'+i;const select=document.createElement('select');select.id=label.htmlFor;select.className='emby-select';for(const [v,t] of homeChoices){const opt=document.createElement('option');opt.value=v;opt.textContent=t;select.append(opt);}select.value=value;box.append(label,select);homeSlots.append(box);});
+ homeSave.disabled=homeApply.disabled=false;
+ }catch{homeMessage.textContent='Impossible de charger l’ordre.';}
+}
+async function saveHome(apply){
+ const slots=Array.from(homeSlots.querySelectorAll('select'),s=>s.value);
+ if(slots.length!==10)return;
+ const custom=slots.filter(v=>v.startsWith('uniflix-'));
+ if(new Set(custom).size!==custom.length){homeMessage.textContent='Une section personnalisée ne peut être choisie qu’une fois.';return;}
+ if(apply&&!window.confirm('Remplacer l’ordre personnalisé de tous les utilisateurs ? Ils pourront le modifier de nouveau ensuite.'))return;
+ homeSave.disabled=homeApply.disabled=true;
+ try{await request('Top10/HomeLayout','POST',{Slots:slots,ApplyToAll:apply});homeMessage.textContent=apply?'Ordre appliqué à tous les utilisateurs. Actualiser les clients ouverts.':'Ordre par défaut enregistré.';window.dispatchEvent(new Event('top10-home-layout-saved'));}
+ catch{homeMessage.textContent='Échec de l’enregistrement de l’ordre.';}
+ finally{homeSave.disabled=homeApply.disabled=false;}
+}
+homeSave.addEventListener('click',()=>saveHome(false));homeApply.addEventListener('click',()=>saveHome(true));loadHome();
 let timer;
 page.addEventListener('pageshow',()=>{load();clearInterval(timer);timer=setInterval(updateStatus,3000);});
 page.addEventListener('pagehide',()=>clearInterval(timer));
