@@ -8,6 +8,14 @@
     "category": "General",
     "versions": [
       {
+        "version": "2.2.0.0",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://github.com/Ahanniet06/jellyfin-top10/releases/download/v2.2.0.0/Jellyfin.Plugin.Top10_2.2.0.0.zip",
+        "checksum": "787144c4ba6ee567903955cc4006562e",
+        "timestamp": "2026-12-13T16:06:15Z",
+        "changelog": "Daily Discover at local midnight, generated actor/director/country/year themes, persistent rotation history, native UI unchanged."
+      },
+      {
         "version": "2.1.2.0",
         "targetAbi": "12.4.0.0",
         "sourceUrl": "https://github.com/Ahanniet06/jellyfin-top10/releases/download/v2.1.2.0/Jellyfin.Plugin.Top10_2.1.2.0.zip",
