@@ -10,6 +10,28 @@ namespace Jellyfin.Plugin.Top10;
 [Route("Top10")]
 public sealed class Top10Controller(RankingStore store, PopularityService popularity, IUserManager users, ILibraryManager library, IDtoService dto) : ControllerBase
 {
+    // Cache only global ranked IDs, never a user's authorization decision or DTOs.
+    private static readonly object CandidateLock = new();
+    private static PopularitySnapshot? cachedSnapshot;
+    private static string? cachedSource;
+    private static DateTimeOffset cachedUntil;
+    private static (Guid Id,int Tmdb)[] cachedCandidates = Array.Empty<(Guid,int)>();
+
+    private (Guid Id,int Tmdb)[] Candidates(string source, PopularitySnapshot? snap)
+    {
+        if(snap is null)return Array.Empty<(Guid,int)>();
+        lock(CandidateLock){
+            if(ReferenceEquals(snap,cachedSnapshot)&&source==cachedSource&&DateTimeOffset.UtcNow<cachedUntil)return cachedCandidates;
+            cachedCandidates=library.GetItemList(new InternalItemsQuery{
+                Recursive=true,IncludeItemTypes=new[]{BaseItemKind.Movie},CollapseBoxSetItems=false,GroupByPresentationUniqueKey=false
+            }).Select(i=>(Id:i.Id,Tmdb:PopularityService.TmdbId(i)))
+              .Where(x=>x.Tmdb>0&&snap.Scores.ContainsKey(x.Tmdb))
+              .OrderByDescending(x=>snap.Scores[x.Tmdb]).ThenBy(x=>x.Tmdb).ThenBy(x=>x.Id).ToArray();
+            cachedSource=source;cachedSnapshot=snap;cachedUntil=DateTimeOffset.UtcNow.AddMinutes(2);
+            return cachedCandidates;
+        }
+    }
+
     [Authorize]
     [HttpGet("Items")]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
@@ -20,20 +42,27 @@ public sealed class Top10Controller(RankingStore store, PopularityService popula
         if (user is null) return Forbid();
         var cfg = PluginConfiguration.Current;
         var options = new DtoOptions();
-        var allowed = library.GetUserRootFolder().GetItems(new InternalItemsQuery(user)
-        {
-            Recursive = true, IncludeItemTypes = new[]{ BaseItemKind.Movie },
-            CollapseBoxSetItems = false, GroupByPresentationUniqueKey = false, DtoOptions = options
-        }).Items.Where(i=>i.IsVisible(user)).DistinctBy(i=>i.Id).ToDictionary(i=>i.Id);
         var snap=popularity.GetSnapshot(cfg.Source);
-        BaseItem[] selected;
-        if(cfg.Source=="Local") selected=store.GetRanked().Where(allowed.ContainsKey).Take(cfg.Limit).Select(i=>allowed[i]).ToArray();
-        else selected=snap==null?Array.Empty<BaseItem>():allowed.Values
-            .Select(i=>(Item:i,Tmdb:PopularityService.TmdbId(i)))
-            .Where(x=>x.Tmdb>0&&snap.Scores.ContainsKey(x.Tmdb))
-            .OrderByDescending(x=>snap.Scores[x.Tmdb]).ThenBy(x=>x.Tmdb).ThenBy(x=>x.Item.Id)
-            .DistinctBy(x=>x.Tmdb).Take(cfg.Limit).Select(x=>x.Item).ToArray();
-        return Ok(new {Items=dto.GetBaseItemDtos(selected,options,user),Title=cfg.Heading,
+        var candidates=cfg.Source=="Local"?store.GetRanked().Select(i=>(Id:i,Tmdb:0)).ToArray():Candidates(cfg.Source,snap);
+        var selected=new List<BaseItem>();
+        var seen=new HashSet<int>();
+        // Limit each permission-aware query, preserving the global order and filling
+        // past inaccessible movies/duplicate TMDB IDs without scanning the full library.
+        foreach(var batch in candidates.Chunk(100)){
+            var ids=batch.Select(x=>x.Id).Distinct().ToArray();
+            var allowed=library.GetUserRootFolder().GetItems(new InternalItemsQuery(user){
+                Recursive=true,IncludeItemTypes=new[]{BaseItemKind.Movie},ItemIds=ids,
+                CollapseBoxSetItems=false,GroupByPresentationUniqueKey=false,DtoOptions=options
+            }).Items.Where(i=>i.IsVisible(user)).DistinctBy(i=>i.Id).ToDictionary(i=>i.Id);
+            foreach(var candidate in batch){
+                if(!allowed.TryGetValue(candidate.Id,out var item))continue;
+                if(cfg.Source!="Local"&&!seen.Add(candidate.Tmdb))continue;
+                selected.Add(item);
+                if(selected.Count>=cfg.Limit)break;
+            }
+            if(selected.Count>=cfg.Limit)break;
+        }
+        return Ok(new {Items=dto.GetBaseItemDtos(selected.ToArray(),options,user),Title=cfg.Heading,
             EmptyMessage=cfg.Source=="Local"?"Le classement se remplira après les premiers visionnages.":snap==null?(TrendingCore.IsTrending(cfg.Source)&&!popularity.HasToken?"Les tendances TMDB nécessitent une configuration administrateur.":"Le classement TMDB sera disponible après la première actualisation."):"Aucun film de votre médiathèque dans ce classement."});
     }
     [Authorize(Policy = Policies.RequiresElevation)]

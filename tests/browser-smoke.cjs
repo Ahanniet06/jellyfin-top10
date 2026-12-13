@@ -58,10 +58,21 @@ async function req(path, method='GET', body, token) {
     await page.waitForFunction(()=>window.__localTop10Status?.stage==='rendered',{},{timeout:30000});
     assert.equal(await page.locator('#local-top10-section').count(),1);
     console.log('PASS: authenticated API and visible home Top 10 section',await page.evaluate(()=>window.__localTop10Status));
-    await page.reload();
-    await page.locator('#local-top10-section').waitFor({state:'visible',timeout:45000});
-    await page.waitForFunction(()=>window.__localTop10Status?.stage==='rendered',{},{timeout:30000});
-    console.log('PASS: section visible after reload');
+    // Hold the API response after reload: the section must use session storage first.
+    await page.waitForFunction(()=>sessionStorage.getItem('jellyfin-top10-v2')!==null);
+    let releaseRanking;
+    const held=new Promise(resolve=>{releaseRanking=resolve;});
+    const routeRanking=async route=>{await held;await route.continue();};
+    await page.route('**/Top10/Items',routeRanking);
+    try{
+      await page.reload();
+      await page.locator('#local-top10-section').waitFor({state:'visible',timeout:45000});
+      await page.waitForFunction(()=>window.__localTop10Status?.cacheHit==='session-storage'&&window.__localTop10Status?.stage==='rendered',{},{timeout:10000});
+      assert.equal(await page.locator('#local-top10-section h2').textContent(),ranking.Title);
+      assert.equal(await page.locator('#local-top10-section .sectionTitleContainer-cards').count(),1);
+    }finally{releaseRanking();await page.unroute('**/Top10/Items',routeRanking);}
+    await page.waitForFunction(()=>Number.isFinite(window.__localTop10Status?.apiMs),{},{timeout:30000});
+    console.log('PASS: session cache visible before reload API response; then revalidated');
     await page.goto(base+'/web/index.html#/configurationpage?name=Top10Settings');
     await page.locator('#top10Count').waitFor({state:'visible',timeout:45000});
     await page.waitForFunction(()=>document.querySelector('#top10Count')?.value==='10'&&!document.querySelector('#top10Count')?.disabled,{},{timeout:20000});

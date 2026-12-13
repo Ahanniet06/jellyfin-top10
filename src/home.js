@@ -3,12 +3,18 @@
   const KEY = '__localTop10v1';
   if (window[KEY]) return;
   window[KEY] = true;
-  const diagnostics = window.__localTop10Status = { stage: 'script-loaded', version: '1.3.8.0' };
-  const SECTION = 'local-top10-section', TTL = 60 * 1000;
+  const diagnostics = window.__localTop10Status = { stage: 'script-loaded', version: '2.0.0.0' };
+  const SECTION = 'local-top10-section', TTL = 60 * 1000, STORAGE = 'jellyfin-top10-v2', DISK_TTL = 2 * TTL;
   const css = `
-    #${SECTION} { margin: 1.4em 0 2em; color: inherit; }
+    #${SECTION} { color: inherit; }
+    #${SECTION} .lt10-native-track { display:flex; flex-wrap:nowrap; }
+    #${SECTION} .lt10-native-card { position:relative; flex:none; width:clamp(175px,20vw,265px); container-type:inline-size; }
+    #${SECTION} .lt10-native-card .cardBox { position:relative; z-index:2; width:56%; margin-inline-start:auto; }
+    #${SECTION} .lt10-native-card .lt10-rank { bottom: .1em; }
+    #${SECTION} .lt10-native-card .cardText { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    #${SECTION} .lt10-native-card:focus-within { z-index:3; }
     #${SECTION} .lt10-head { display:flex; align-items:center; justify-content:space-between; padding:0 3.3%; gap:1em; }
-    #${SECTION} h2 { margin:0 0 .45em; font-size:1.55em; font-weight:700; }
+    #${SECTION} .lt10-head h2 { margin:0; }
     #${SECTION} .lt10-track { display:flex; gap:clamp(12px,1.3vw,24px); overflow-x:auto; overflow-y:hidden; padding:8px 3.3% 12px; scroll-snap-type:x proximity; scrollbar-width:none; -ms-overflow-style:none; }
     #${SECTION} .lt10-track::-webkit-scrollbar { display:none; width:0; height:0; }
     #${SECTION} .lt10-card { position:relative; flex:0 0 clamp(175px,20vw,265px); aspect-ratio:1.20; container-type:inline-size; scroll-snap-align:start; display:block; text-decoration:none; color:inherit; border-radius:5px; }
@@ -20,13 +26,33 @@
     #${SECTION} .lt10-card:hover .lt10-poster, #${SECTION} .lt10-card:focus-within .lt10-poster { transform:scale(1.035); }
     #${SECTION} .lt10-poster:focus-visible { outline:2px solid currentColor; outline-offset:3px; }
     #${SECTION} .lt10-controls { display:flex; gap:6px; }
-    #${SECTION} .lt10-controls button { border:0; border-radius:50%; width:35px; height:35px; background:#8883; color:inherit; font-size:24px; cursor:pointer; }
+    #${SECTION} .lt10-controls button { cursor:pointer; }
     @media (max-width:600px) { #${SECTION} .lt10-card { flex-basis:170px; } #${SECTION} .lt10-rank { -webkit-text-stroke:2px rgba(160,160,160,.8); } #${SECTION} h2 {font-size:1.25em;} }
     @media (prefers-reduced-motion:reduce) { #${SECTION} .lt10-poster {transition:none;} }
   `;
   const style = document.createElement('style'); style.id='local-top10-style'; style.textContent=css; document.head.append(style);
   let cache=null, pending=null, retryAt=0, generation=0, currentKey='', scheduled=false;
   let lastSession = null, lastUser = null, sessionGeneration = 0;
+  let storageKey=null, hydrated=false, revalidate=false, hydration=null;
+  function clearStorage(){try{sessionStorage.removeItem(STORAGE);}catch{}}
+  function persist(){if(!storageKey||!cache)return;try{
+    // Do not store tokens, paths, or complete media DTOs.
+    const items=cache.items.map(x=>({Id:x.Id,Type:x.Type,Name:x.Name,ServerId:x.ServerId,ImageTags:x.ImageTags?.Primary?{Primary:x.ImageTags.Primary}:undefined,PrimaryImageAspectRatio:x.PrimaryImageAspectRatio,ProductionYear:x.ProductionYear,MediaType:x.MediaType}));
+    sessionStorage.setItem(STORAGE,JSON.stringify({key:storageKey,items,title:cache.title,empty:cache.empty,time:cache.time}));
+  }catch{}}
+  async function restore(ctx,g){
+    try{
+      if(!ctx.session||!crypto.subtle)return;
+      const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(ctx.endpoint.href+'|'+ctx.session));
+      if(g!==generation)return;
+      storageKey=Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');
+      const saved=JSON.parse(sessionStorage.getItem(STORAGE)||'null');
+      if(saved&&saved.key===storageKey&&Number.isFinite(saved.time)&&Date.now()>=saved.time&&Date.now()-saved.time<DISK_TTL&&Array.isArray(saved.items)){
+        cache={...saved,items:normalize(saved.items)};revalidate=true;diagnostics.cacheHit='session-storage';
+      }else if(saved)clearStorage();
+    }catch{}finally{if(g===generation)hydrated=true;}
+  }
+  function normalize(items){const seen=new Set();return items.filter(x=>x&&x.Type==='Movie'&&/^[a-f0-9-]{32,36}$/i.test(x.Id||'')&&!seen.has(x.Id)&&seen.add(x.Id)).slice(0,50);}
   function getContext() {
     const api=window.ApiClient;
     diagnostics.client = { present: !!api, getCurrentUserId:typeof api?.getCurrentUserId, getUrl:typeof api?.getUrl, ajax:typeof api?.ajax, accessToken:typeof api?.accessToken };
@@ -48,7 +74,7 @@
       lastSession=session;lastUser=identityUser;sessionGeneration++;
     }
     const key=endpoint.origin+endpoint.pathname+'|'+sessionGeneration;
-    return {api,user,key,endpoint:expected};
+    return {api,user,key,session,endpoint:expected};
   }
   async function getRanking(ctx) {
     const api=ctx.api;
@@ -56,8 +82,8 @@
       const session=api.accessToken();
       if(session) {
         const url=ctx.endpoint;
-        const response=await fetch(url,{headers:{Authorization:'MediaBrowser Client="Top10", Device="Browser", DeviceId="Top10-Web", Version="1.3.8", Token='+JSON.stringify(session)},cache:'no-store',redirect:'error'});
-        if(!response.ok) throw new Error('HTTP '+response.status);
+        const response=await fetch(url,{headers:{Authorization:'MediaBrowser Client="Top10", Device="Browser", DeviceId="Top10-Web", Version="2.0.0", Token='+JSON.stringify(session)},cache:'no-store',redirect:'error'});
+        if(!response.ok) {const error=new Error('HTTP '+response.status);error.status=response.status;throw error;}
         return response.json();
       }
     }
@@ -84,11 +110,11 @@
   }
   function makeRow(items,ctx,title='Top 10',empty='Le classement se remplira après les premiers visionnages.') {
     const row=el('section','verticalSection'); row.id=SECTION; row.dataset.owner=ctx.key;
-    const head=el('div','lt10-head'); head.append(el('h2','', title));
+    const head=el('div','lt10-head sectionTitleContainer sectionTitleContainer-cards padded-left'); head.append(el('h2','sectionTitle sectionTitle-cards', title));
     const controls=el('div','lt10-controls');
-    const track=el('div','lt10-track'); track.setAttribute('role','list');
+    const track=el('div','lt10-track itemsContainer focuscontainer-x'); track.setAttribute('role','list');
     for(const [direction,label,arrow] of [[-1,'Précédent','‹'],[1,'Suivant','›']]) {
-      const button=el('button','',arrow); button.type='button';button.setAttribute('aria-label',label);
+      const button=el('button','paper-icon-button-light emby-scrollbuttons-button');button.append(el('span','material-icons',direction<0?'chevron_left':'chevron_right')); button.type='button';button.setAttribute('aria-label',label);
       button.addEventListener('click',()=>track.scrollBy({left:direction*track.clientWidth*.8,behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'})); controls.append(button);
     }
     head.append(controls);row.append(head,track);
@@ -105,60 +131,111 @@
     });
     return row;
   }
+  function findNativeRenderer(target,items){
+    if(!items.length)return null;
+    // The existing Jellyfin movie section exposes the actual cardBuilder closure.
+    for(const node of target.querySelectorAll('.itemsContainer')){
+      if(node.closest('#'+SECTION)||typeof node.getItemsHtml!=='function'||!node.querySelector('.portraitCard'))continue;
+      try{
+        const html=node.getItemsHtml(items);
+        if(typeof html!=='string')continue;
+        const template=document.createElement('template');template.innerHTML=html;
+        const cards=Array.from(template.content.children);
+        if(cards.length!==items.length||!cards.every((c,i)=>c.classList.contains('card')&&c.classList.contains('portraitCard')&&c.querySelector('.cardBox')&&c.dataset.id?.replaceAll('-','').toLowerCase()===items[i].Id.replaceAll('-','').toLowerCase()))continue;
+        cards.forEach((card,i)=>{
+          const n=i+1;card.classList.add('lt10-native-card');card.dataset.rank=String(n);card.dataset.wide=String(n>=10);
+          const rank=el('span','lt10-rank',n);rank.setAttribute('aria-hidden','true');card.prepend(rank);
+        });
+        return template.innerHTML;
+      }catch{}
+    }
+    return null;
+  }
+  function makeNativeRow(items,ctx,title,html){
+    const row=el('div','verticalSection');row.id=SECTION;row.dataset.owner=ctx.key;
+    row.innerHTML='<div class="sectionTitleContainer sectionTitleContainer-cards padded-left"><h2 class="sectionTitle sectionTitle-cards"></h2></div><div is="emby-scroller" class="padded-top-focusscale padded-bottom-focusscale" data-centerfocus="true"><div is="emby-itemscontainer" class="itemsContainer scrollSlider focuscontainer-x lt10-native-track"></div></div>';
+    row.querySelector('h2').textContent=title;
+    const track=row.querySelector('.itemsContainer');
+    // Native refreshItems invokes Jellyfin imageLoader and wires native item actions.
+    if(typeof track.refreshItems!=='function')return null;
+    track.fetchData=()=>Promise.resolve(items);
+    track.getItemsHtml=()=>html;
+    return row;
+  }
   function render(target,ctx,items,title='Top 10',empty='Aucun film classé.'){
     if(!target.isConnected || container()!==target || getContext()?.key!==ctx.key)return;
     const old=document.getElementById(SECTION);
     
-    const signature=JSON.stringify([title,empty,items.map(x=>[x.Id,x.Name,x.ImageTags?.Primary])]);
-    if(old?.parentElement===target && old.dataset.owner===ctx.key && old.dataset.signature===signature)return;
-    old?.remove();const row=makeRow(items,ctx,title,empty);row.dataset.signature=signature;
+    const baseSignature=JSON.stringify([title,empty,items.map(x=>[x.Id,x.Name,x.ImageTags?.Primary,x.UserData?.Played,x.UserData?.IsFavorite,x.UserData?.PlaybackPositionTicks])]);
+    if(old?.parentElement===target&&old.dataset.owner===ctx.key&&old.dataset.signature===baseSignature&&old.dataset.renderer==='native')return;
+    // Avoid repeatedly building cards if no suitable native section is ready yet.
+    const available=items.length&&Array.from(target.querySelectorAll('.itemsContainer')).some(n=>!n.closest('#'+SECTION)&&typeof n.getItemsHtml==='function'&&n.querySelector('.portraitCard'));
+    if(old?.parentElement===target&&old.dataset.owner===ctx.key&&old.dataset.signature===baseSignature&&(!available||old.dataset.nativeAttempt==='true'))return;
+    const html=available?findNativeRenderer(target,items):null;
+    const native=html!==null?makeNativeRow(items,ctx,title,html):null;
+    const row=native||makeRow(items,ctx,title,empty);
+    row.dataset.signature=baseSignature;row.dataset.renderer=native?'native':'fallback';row.dataset.nativeAttempt=String(!!available);
+    const oldTrack=old?.querySelector('.lt10-track');
+    const scroll=oldTrack?.scrollLeft||0;
+    old?.remove();
     // As a separate row between the first native section and the rest, without changing native content.
     const first=Array.from(target.children).find(x=>x.classList.contains('verticalSection') && x.getClientRects().length && x.children.length);
     if(first)first.after(row);else target.prepend(row);
+    diagnostics.renderer=row.dataset.renderer;
+    if(native){
+      const track=row.querySelector('.itemsContainer');
+      track.refreshItems().then(()=>{if(row.isConnected)row.querySelector('[is="emby-scroller"]')?.scroller?.reload();}).catch(()=>{
+        if(!row.isConnected)return;
+        const fallback=makeRow(items,ctx,title,empty);fallback.dataset.signature=baseSignature;fallback.dataset.renderer='fallback';fallback.dataset.nativeAttempt='true';row.replaceWith(fallback);diagnostics.renderer='fallback';
+      });
+    }else if(scroll)row.querySelector('.lt10-track').scrollLeft=scroll;
   }
   async function tick(){
     let ctx,target;
     try {ctx=getContext();target=container();} catch (error) { diagnostics.stage='context-error';diagnostics.error=String(error?.name||'Error');return; }
     const nextKey=ctx?.key||'';
-    if(nextKey!==currentKey){currentKey=nextKey;invalidate();}
+    if(nextKey!==currentKey){const hadSession=!!currentKey;currentKey=nextKey;invalidate(hadSession);}
     // Native menus can temporarily hide the home tree with aria-hidden. Keep the existing row mounted until the actual route changes.
     if(!target&&!isHomeRoute())document.getElementById(SECTION)?.remove();
     if(!ctx){diagnostics.stage='waiting-for-api-client';return;}
-    // Cache belongs only to the current authenticated session, never to persistent browser storage.
-    const fresh=cache && Date.now()-cache.time<TTL;
-    if(target&&fresh){
-      render(target,ctx,cache.items,cache.title,cache.empty);
-      diagnostics.stage='rendered';diagnostics.count=cache.items.length;
+    if(!hydrated){
+      if(!hydration){const g=generation;hydration=restore(ctx,g).finally(()=>{if(g===generation){hydration=null;schedule();}});}
       return;
     }
+    const age=cache?Date.now()-cache.time:Infinity;
+    const fresh=age<TTL;
+    if(target&&cache&&age<DISK_TTL){
+      render(target,ctx,cache.items,cache.title,cache.empty);
+      diagnostics.stage='rendered';diagnostics.count=cache.items.length;
+    }else if(cache&&age>=DISK_TTL){cache=null;clearStorage();document.getElementById(SECTION)?.remove();}
+    if(fresh&&!revalidate)return;
     // Prefetch while navigating, so the ranking is normally ready before the home DOM exists.
     // Avoid network requests in hidden tabs or on the login screen.
     if(document.hidden||/login|selectserver|startup/i.test(location.hash.split('?')[0]))return;
-    if(fresh)return;
     if(target&&!document.getElementById(SECTION)){
       const loading=makeRow([],ctx,'Top 10','Chargement du classement…');
       loading.dataset.signature='loading';target.prepend(loading);
     }
     if(pending||Date.now()<retryAt)return;
-    const g=generation,marker={};pending=marker;diagnostics.stage='requesting-ranking';
+    const g=generation,marker={};pending=marker;revalidate=false;if(!cache)diagnostics.stage='requesting-ranking';
     const started=performance.now();
     try{
       const result=await getRanking(ctx);
       if(g!==generation||getContext()?.key!==ctx.key)return;
       if(!Array.isArray(result?.Items))throw new Error('Invalid Top10 response');
-      const seen=new Set();const items=result.Items.filter(x=>x.Type==='Movie'&&/^[a-f0-9-]{32,36}$/i.test(x.Id||'')&&!seen.has(x.Id)&&seen.add(x.Id)).slice(0,50);
+      const items=normalize(result.Items);
       cache={items,title:result.Title||'Top 10',empty:result.EmptyMessage||'Aucun film classé.',time:Date.now()};
-      retryAt=0;diagnostics.apiMs=Math.round(performance.now()-started);delete diagnostics.error;
+      persist();retryAt=0;diagnostics.apiMs=Math.round(performance.now()-started);delete diagnostics.error;
       const active=container();
       if(active){render(active,ctx,items,cache.title,cache.empty);diagnostics.stage='rendered';diagnostics.count=items.length;}
       else diagnostics.stage='prefetched';
     }catch(error){
-      if(g===generation){retryAt=Date.now()+30000;cache=null;diagnostics.stage='api-error';diagnostics.error=String(error?.status||error?.message||error);
-        const active=container();if(active)render(active,ctx,[],'Top 10','Classement momentanément indisponible.');
+      if(g===generation){retryAt=Date.now()+15000;revalidate=true;diagnostics.stage='api-error';diagnostics.error=String(error?.status||error?.message||error);
+        if([401,403].includes(Number(error?.status))||!cache||Date.now()-cache.time>=DISK_TTL){cache=null;clearStorage();const active=container();if(active)render(active,ctx,[],'Top 10','Classement momentanément indisponible.');}
         console.warn('[Local Top10] Ranking unavailable',error);}
     }finally{if(pending===marker)pending=null;}
   }
-  function invalidate(){generation++;cache=null;pending=null;retryAt=0;document.getElementById(SECTION)?.remove();}
+  function invalidate(purge=true){generation++;cache=null;pending=null;retryAt=0;hydrated=false;hydration=null;storageKey=null;revalidate=false;if(purge)clearStorage();document.getElementById(SECTION)?.remove();}
   // Coalesce mutations without resetting the timer: a busy native home cannot starve this callback.
   function schedule(){if(scheduled)return;scheduled=true;setTimeout(()=>{scheduled=false;tick();},16);}
   new MutationObserver(schedule).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['class','hidden','aria-hidden']});
