@@ -186,13 +186,13 @@ async function req(path, method='GET', body, token) {
     assert.equal(savedLayout.CustomPrefs['uniflix-section-1'],'uniflix-discover2');
     assert.equal(savedLayout.CustomPrefs['uniflix-layout'],'1');
     await page.reload();
-    await page.waitForFunction(()=>document.querySelector('.section1')?.nextElementSibling?.id==='local-discover-section-2'&&document.querySelector('.section3')?.nextElementSibling?.id==='local-top10-section'&&document.querySelector('.section4')?.nextElementSibling?.id==='local-discover-section'&&document.querySelector('.section5')?.nextElementSibling?.id==='local-discover-section-3',{},{timeout:45000});
+    await page.waitForFunction(()=>document.querySelector('#homeTab .homeSectionsContainer > .section1')?.nextElementSibling?.id==='local-discover-section-2'&&document.querySelector('#homeTab .homeSectionsContainer > .section3')?.nextElementSibling?.id==='local-top10-section'&&document.querySelector('#homeTab .homeSectionsContainer > .section4')?.nextElementSibling?.id==='local-discover-section'&&document.querySelector('#homeTab .homeSectionsContainer > .section5')?.nextElementSibling?.id==='local-discover-section-3',{},{timeout:45000});
     console.log('PASS: independent placement in native home slots');
     savedLayout.CustomPrefs.homesection1='uniflix-clear';
     await req(prefPath,'POST',savedLayout,login.AccessToken);
     assert.equal((await req(prefPath,'GET',undefined,login.AccessToken)).CustomPrefs['uniflix-section-1'],undefined);
     await page.reload();
-    await page.waitForFunction(()=>document.querySelector('.section3')?.nextElementSibling?.id==='local-top10-section'&&document.querySelector('#local-discover-section')?.querySelector('.card[data-id]'),{},{timeout:45000});
+    await page.waitForFunction(()=>document.querySelector('#homeTab .homeSectionsContainer > .section3')?.nextElementSibling?.id==='local-top10-section'&&document.querySelector('#local-discover-section')?.querySelector('.card[data-id]'),{},{timeout:45000});
     assert.equal(await page.locator('#local-discover-section-2').count(),0);
     console.log('PASS: individual Discover row disabled via native preferences');
     let rankingRequests=0;
@@ -259,7 +259,7 @@ async function req(path, method='GET', body, token) {
       console.log('PASS: overlapping ranks 1–50 at viewport',width,geometry);
     }
   } catch(e) {
-    console.log('Browser diagnostics', await page.evaluate(()=>({url:location.href,status:window.__localTop10Status,containers:document.querySelectorAll('.homeSectionsContainer').length,main:Array.from(document.querySelectorAll('main,#homeTab,#indexPage,.homePage')).map(n=>({tag:n.tagName,id:n.id,classes:n.className})),body:document.body.innerText.slice(0,1000)})).catch(()=>null));
+    console.log('Browser diagnostics', await page.evaluate(()=>({url:location.href,status:window.__localTop10Status,containers:document.querySelectorAll('.homeSectionsContainer').length,slots:Array.from(document.querySelector('#homeTab .homeSectionsContainer')?.children||[]).map(n=>({id:n.id,classes:n.className,children:n.childElementCount})),discover:window.__localDiscoverStatus,main:Array.from(document.querySelectorAll('main,#homeTab,#indexPage,.homePage')).map(n=>({tag:n.tagName,id:n.id,classes:n.className})),body:document.body.innerText.slice(0,1000)})).catch(()=>null));
     throw e;
   } finally { await browser.close(); }
 })().catch(err=>{console.error(err.message);process.exitCode=1;});

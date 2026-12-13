@@ -7,6 +7,7 @@
   const SECTION = 'local-top10-section', TTL = 60 * 1000, STORAGE = 'jellyfin-top10-v2', DISK_TTL = 2 * TTL;
   const css = `
     #${SECTION} { color: inherit; }
+    .homeSectionsContainer > .uniflix-reserved-slot { display:none !important; }
     #${SECTION} .lt10-native-track { display:flex; flex-wrap:nowrap; }
     #${SECTION} .lt10-native-card { position:relative; flex:none; width:clamp(175px,20vw,265px); container-type:inline-size; }
     #${SECTION} .lt10-native-card .cardBox { position:relative; z-index:2; width:56%; margin-inline-start:auto; }
@@ -171,12 +172,17 @@
   const layoutDraft=new WeakSet();
   function layoutSlot(value){return layout?.enabled?layout.slots.indexOf(value):-1;}
   function layoutAllowed(value){return !!layout&&(!layout.enabled||layoutSlot(value)>=0);}
+  function layoutAnchor(target,i){
+    return Array.from(target.children).find(n=>n.classList.contains('section'+i))||null;
+  }
   function layoutPlace(target,row,value){
     if(!layout?.enabled)return false;
     const i=layoutSlot(value);
     if(i<0){row.remove();return true;}
-    const anchor=Array.from(target.children).find(n=>n.classList.contains('section'+i));
-    if(!anchor||anchor.childElementCount){row.remove();return true;}
+    const anchor=layoutAnchor(target,i);
+    if(!anchor){diagnostics.layoutMissingSlot=i;row.remove();return true;}
+    // Jellyfin can leave an empty native wrapper or stale children in a None slot.
+    // The slot is reserved by the authenticated preferences, so use it as an anchor.
     if(anchor.nextElementSibling!==row)anchor.after(row);
     return true;
   }
@@ -215,15 +221,16 @@
     if(layoutPending||Date.now()<layoutNext||document.hidden)return;
     const marker={};layoutPending=marker;const key=ctx.key;
     try{
-      const url=new URL(ctx.api.getUrl('DisplayPreferences/usersettings',{userId:ctx.user,client:'emby'}),location.href);
+      const url=new URL(ctx.endpoint.href);url.pathname=url.pathname.replace('/Top10/Items','/DisplayPreferences/usersettings');url.search='';url.searchParams.set('userId',ctx.user);url.searchParams.set('client','emby');
       if(url.origin!==ctx.endpoint.origin||url.pathname!==ctx.endpoint.pathname.replace('/Top10/Items','/DisplayPreferences/usersettings'))throw new Error('Invalid preferences address');
       const response=await fetch(url,{headers:{Authorization:'MediaBrowser Client="Uniflix Layout", Device="Browser", DeviceId="Top10-Web", Version="3.0.0", Token='+JSON.stringify(ctx.session)},cache:'no-store',redirect:'error'});
       if(!response.ok)throw new Error('Preferences HTTP '+response.status);
       const value=await response.json();if(layoutKey!==key||getContext()?.key!==key)return;
       const prefs=value.CustomPrefs||{};
       layout={enabled:prefs['uniflix-layout']==='1',slots:Array.from({length:10},(_,i)=>prefs['homesection'+i]==='none'&&layoutValues.has(prefs['uniflix-section-'+i])?prefs['uniflix-section-'+i]:null)};
+      diagnostics.layout={enabled:layout.enabled,slots:layout.slots.slice()};delete diagnostics.layoutError;
       layoutNext=Date.now()+(form?3000:15000);layoutSettings(layoutForm());schedule();
-    }catch{if(layoutKey===key){layoutNext=Date.now()+5000;}}
+    }catch(error){if(layoutKey===key){diagnostics.layoutError=String(error?.message||error);layoutNext=Date.now()+5000;}}
     finally{if(layoutPending===marker)layoutPending=null;}
   }
 
@@ -272,6 +279,7 @@
     if(!ctx){diagnostics.stage='waiting-for-api-client';return;}
     if(!layout)return;
     if(target){
+      for(let i=0;i<10;i++){const anchor=layoutAnchor(target,i);if(anchor)anchor.classList.toggle('uniflix-reserved-slot',!!layout.enabled&&!!layout.slots[i]);}
       const existing=document.getElementById(SECTION);
       if(existing?.parentElement===target)placeRow(target,existing);
     }
